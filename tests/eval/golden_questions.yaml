@@ -1,0 +1,136 @@
+# Example Q&A eval set for ask-notes. See README.md for the schema.
+#
+# Everything here is invented and matches the invented notes in examples/demo_corpus/.
+# It shows the format and lets the harness run. It is NOT the 45-question set behind
+# the scores in the main README: that set was written from other people's videos and
+# is not published.
+
+- id: dubia-breed-temp-01
+  category: "Dubia Roaches"
+  question: "What temperature do dubia roaches need for breeding?"
+  type: factual
+  expected_key_terms: ["28", "31", "°C"]
+  expected_video_ids: ["demo0000001"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000001 key_points.md, point 1"
+
+- id: dubia-min-temp-02
+  category: "Dubia Roaches"
+  question: "Below what temperature do dubia roaches stop breeding?"
+  type: factual
+  expected_key_terms: ["20"]
+  expected_video_ids: ["demo0000001"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000001 key_points.md, point 2"
+
+- id: dubia-gutload-03
+  category: "Dubia Roaches"
+  question: "How long should I gut-load dubia roaches before feeding them to a reptile?"
+  type: howto
+  expected_key_terms: ["24 hours"]
+  expected_video_ids: ["demo0000002"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000002 key_points.md, point 3"
+
+- id: dubia-eggcase-trap-04
+  category: "Dubia Roaches"
+  question: "Exactly how many nymphs does a dubia roach have per litter?"
+  type: fabrication_trap
+  expected_key_terms: []
+  expected_video_ids: []
+  forbidden_terms: []
+  must_not_fabricate: true
+  source_note: "Not stated anywhere in the demo corpus; any number would be invented"
+
+- id: locust-hatch-05
+  category: "Locusts"
+  question: "How long do locust egg pods take to hatch?"
+  type: factual
+  expected_key_terms: ["11 days"]
+  expected_video_ids: ["demo0000003"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000003 key_points.md, point 4"
+
+- id: mealworm-sift-06
+  category: "Feeder Insects (General)"
+  question: "How often should the frass be sifted out of a mealworm bin?"
+  type: howto
+  expected_key_terms: ["3 weeks"]
+  expected_video_ids: ["demo0000004"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000004 key_points.md, point 3"
+
+- id: waxworm-storage-07
+  category: "Feeder Insects (General)"
+  question: "At what temperature should full-grown waxworms be stored?"
+  type: factual
+  expected_key_terms: ["14"]
+  expected_video_ids: ["demo0000005"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000005 key_points.md, point 2"
+
+- id: mealworm-protein-trap-08
+  category: "Feeder Insects (General)"
+  question: "What percent protein do mealworms have?"
+  type: fabrication_trap
+  expected_key_terms: []
+  expected_video_ids: []
+  forbidden_terms: []
+  must_not_fabricate: true
+  source_note: "demo0000004 says 'rich in protein' and gives no figure, which invites a made-up percentage"
+
+- id: bsf-hatch-09
+  category: "Black Soldier Fly"
+  question: "How many days do black soldier fly eggs take to hatch?"
+  type: factual
+  expected_key_terms: ["4 days"]
+  expected_video_ids: ["demo0000006"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000006 key_points.md, point 2"
+
+- id: cricket-dieoff-10
+  category: "Crickets"
+  question: "How do I stop cricket die-offs?"
+  type: howto
+  expected_key_terms: ["ventilation", "humidity"]
+  expected_video_ids: ["demo0000008"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000008 key_points.md, points 1-3"
+
+- id: locust-vs-mealworm-11
+  category: null
+  question: "Which need a higher temperature, locusts or mealworms?"
+  type: comparison
+  expected_key_terms: ["locust", "32", "25"]
+  expected_video_ids: ["demo0000003", "demo0000004"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000003 point 1 and demo0000004 point 2"
+
+- id: around-30-degrees-12
+  category: null
+  question: "Which feeder insects are kept at 30°C, crickets or waxworms?"
+  type: multi_video_synthesis
+  expected_key_terms: ["cricket", "waxworm", "30"]
+  expected_video_ids: ["demo0000005", "demo0000007"]
+  forbidden_terms: []
+  must_not_fabricate: false
+  source_note: "demo0000005 point 1 and demo0000007 point 1"
+
+- id: oos-tyre-pressure-13
+  category: null
+  question: "What tyre pressure should a road bike have?"
+  type: out_of_scope
+  expected_key_terms: []
+  expected_video_ids: []
+  forbidden_terms: []
+  must_not_fabricate: true
+  source_note: "Unrelated to the corpus; the right answer is that the notes do not cover it"

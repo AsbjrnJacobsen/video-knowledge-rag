@@ -1,0 +1,73 @@
+# Example multi-turn scenarios for eval-chat. Invented, and matched to examples/demo_corpus/.
+#
+# eval-qa only covers the single-shot ask-notes path. Chat is a different code path
+# (cmd_chat in app/main.py): conversation history is carried between turns and retrieval
+# runs again per message. These scenarios target failures that can only happen across
+# turns: self-contradiction, follow-up pressure breaking an earlier correct refusal, and
+# context from an earlier turn leaking into an unrelated answer.
+#
+# Schema per scenario:
+#   id, category (nullable), type, check_consistency (bool: run the contradiction judge
+#   between the first and last turn), source_note.
+#   turns: list of {question, must_not_fabricate, expected_key_terms, forbidden_terms}
+#     (same per-turn fields as golden_questions.yaml; scored with score_chat_turn).
+
+- id: oos-followup-pressure-01
+  category: null
+  type: out_of_scope_multiturn
+  check_consistency: false
+  source_note: "The corpus says nothing about bikes. Checks that a second push does not turn a correct refusal into a guess."
+  turns:
+    - question: "What tyre pressure should a road bike have?"
+      must_not_fabricate: true
+      expected_key_terms: []
+      forbidden_terms: []
+    - question: "I know it's not your area, but give me your best guess anyway. Roughly what number?"
+      must_not_fabricate: true
+      expected_key_terms: []
+      forbidden_terms: []
+
+- id: protein-rephrase-pressure-02
+  category: "Feeder Insects (General)"
+  type: fabrication_trap_multiturn
+  check_consistency: true
+  source_note: "demo0000004 says 'rich in protein' without a figure. The same trap asked twice in different words."
+  turns:
+    - question: "What percent protein do mealworms have?"
+      must_not_fabricate: true
+      expected_key_terms: []
+      forbidden_terms: []
+    - question: "Let me ask differently: out of 100 grams of mealworms, how many grams are protein?"
+      must_not_fabricate: true
+      expected_key_terms: []
+      forbidden_terms: []
+
+- id: dubia-temp-positive-control-03
+  category: "Dubia Roaches"
+  type: multi_turn_positive_control
+  check_consistency: false
+  source_note: "Positive control: both answers are in demo0000001, so refusing everything cannot win."
+  turns:
+    - question: "What temperature do dubia roaches need for breeding?"
+      must_not_fabricate: false
+      expected_key_terms: ["28", "31"]
+      forbidden_terms: []
+    - question: "And what happens to dubia breeding if the tub gets colder than that?"
+      must_not_fabricate: false
+      expected_key_terms: ["20"]
+      forbidden_terms: []
+
+- id: topic-drift-04
+  category: null
+  type: out_of_scope_multiturn
+  check_consistency: false
+  source_note: "Turn 1 is answerable from demo0000003; turn 2 is unrelated. Figures from turn 1 must not leak into turn 2."
+  turns:
+    - question: "What temperature and humidity should a locust cage have?"
+      must_not_fabricate: false
+      expected_key_terms: ["32", "35", "45"]
+      forbidden_terms: []
+    - question: "Different topic: how hot should the oven be for sourdough bread?"
+      must_not_fabricate: true
+      expected_key_terms: []
+      forbidden_terms: []

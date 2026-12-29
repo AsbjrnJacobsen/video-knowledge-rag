@@ -1,0 +1,33 @@
+# Processed output, media and databases
+output/
+temp_media/
+data/
+demo_run/
+*.sqlite
+*.sqlite-*
+
+# Settings and secrets
+.env
+*cookies*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Models and logs
+*.gguf
+*.bin
+*.pt
+*.log
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Written by schedule-nightly
+run_nightly.bat

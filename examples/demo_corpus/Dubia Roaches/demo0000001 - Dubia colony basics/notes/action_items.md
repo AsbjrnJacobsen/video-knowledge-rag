@@ -1,0 +1,2 @@
+- [ ] Measure the temperature at the warm end
+- [ ] Add mesh-covered vents to the lid

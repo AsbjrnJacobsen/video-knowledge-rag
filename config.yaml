@@ -1,0 +1,192 @@
+# Settings that are the same on every machine. Addresses and private paths go in
+# .env instead (see .env.example), which overrides this file.
+# The topic (feeder insects for reptiles) is what I used it for. To use another topic,
+# change `categories` and `hard_reject_terms` here and the prompts in app/prompts.py,
+# app/llm.py and app/grader.py.
+
+# --- Storage -----------------------------------------------------------------
+output_dir: output
+temp_dir: temp_media
+database_path: data/knowledge_extractor.sqlite
+max_cache_gb: 20
+min_free_disk_gb: 10
+delete_temp_media_after_success: true
+keep_failed_media: false
+failed_media_retention_days: 2
+
+# --- Search ------------------------------------------------------------------
+max_search_results: 100        # YouTube returns ~20-25 per query; more means extra query variants
+search_page_size: 25
+search_sort_modes: ["relevance"]   # also: upload_date, view_count
+search_skip_recent_days: 7     # do not repeat a search within this many days
+
+# A search result whose title or description contains one of these is dropped.
+# Keep it short and unambiguous; the LLM grader handles the rest.
+hard_reject_terms:
+  - "dubai"             # one letter swap away from "dubia"
+  - "burj khalifa"
+  - "minecraft"
+  - "animal crossing"
+  - "fly tying"
+  - "ice fishing"
+  - "fishing bait"
+  - "grasshopper 3d"    # CAD software
+  - "locust.io"         # load-testing tool
+  - "tomato hornworm"   # garden pest, not a feeder
+  - "pest control"
+  - "locust plague"
+
+# yt-dlp options. YouTube changes often; if downloads fail, update yt-dlp first.
+#yt_dlp_extra_args: ["--extractor-args", "youtube:player_client=web"]
+
+# --- Processing --------------------------------------------------------------
+max_video_duration_minutes: 90
+prefer_manual_captions: true
+save_auto_captions: true
+run_whisper_if_only_auto_captions: true
+download_audio_fallback: true
+download_video_for_screenshots: true
+screenshot_mode: "scene"       # or "interval"
+screenshot_interval_seconds: 60
+max_screenshots_per_video: 40
+
+night_window_start: "00:00"    # local time, for process-nightly
+night_window_end: "06:00"
+max_jobs_per_night: 20
+stale_job_hours: 6            # requeue a job that has made no progress for this long
+cooldown_seconds_between_jobs: 0
+stop_on_repeated_failures: 5
+
+# --- Transcription (only when captions are missing or auto-generated) ---------
+whisper_backend: "faster_whisper"   # or "whispercpp"
+whisper_model: "small"
+whisper_device: "cpu"          # or "cuda"
+whisper_n_threads: 4
+whisper_timeout_seconds: 600
+
+# Fix words the speech recognition gets wrong in this domain.
+transcript_substitutions:
+  "do be a": "dubia"
+  "do via": "dubia"
+  "dobia": "dubia"
+  "wax worm": "waxworm"
+  "meal worm": "mealworm"
+  "horn worm": "hornworm"
+  "gut load": "gut-load"
+
+# --- Language models (local) ---------------------------------------------------
+enable_llm_analysis: true
+llm_provider: "ollama"         # or "lmstudio"
+ollama_model: "llama3.1:8b"
+ollama_base_url: "http://localhost:11434"
+lmstudio_model: ""             # blank = whatever is loaded in LM Studio
+lmstudio_base_url: "http://localhost:1234"
+
+# Optional separate model for writing notes. Blank = same as above.
+notegen_provider: ""
+notegen_model: ""
+
+llm_max_transcript_chars: 12000   # about 3000 tokens; raise for large-context models
+llm_combined_max_tokens: 4096
+
+# --- Retrieval for ask-notes and chat -----------------------------------------
+embedding_model: "nomic-embed-text"
+embedding_base_url: "http://localhost:11434"
+ask_notes_top_k: 10
+retrieval_granularity: chunk   # search note chunks, not whole videos
+qa_chunk_max_distance: 0.7     # drop chunks further away than this (Euclidean distance, not cosine)
+qa_chunk_content: notes        # give the model the curated notes, not raw excerpts
+
+# --- Topics --------------------------------------------------------------------
+# A video gets its category from the search keyword, or from its title.
+# search_variants are extra queries that run together with the keyword.
+categories:
+  - name: "Dubia Roaches"
+    keywords: ["dubia", "dubia roach", "dubia roaches", "blaptica dubia"]
+    aliases: ["feeder roach", "feeder roaches", "blaptica"]
+    title_patterns: ["dubia", "blaptica"]
+    search_variants:
+      - "dubia roach colony setup"
+      - "dubia schaben züchten"        # German
+      - "blatte dubia élevage"         # French
+      - "cucaracha dubia cría"         # Spanish
+    usefulness_prompt: |
+      A video is USEFUL if it covers any practical aspect of keeping,
+      breeding or using roaches as feeder insects: temperature, humidity,
+      lifecycle, gut-loading, housing, feeding or colony problems.
+
+      A video is NOT_USEFUL if roaches only appear in passing or the
+      main topic is something else.
+
+  - name: "Locusts"
+    keywords: ["locust", "locusts", "grasshopper", "grasshoppers", "desert locust", "migratory locust"]
+    aliases: ["acrididae", "orthoptera"]
+    title_patterns: ["locust", "grasshopper"]
+    search_variants:
+      - "locust breeding guide"
+      - "wanderheuschrecke zucht"      # German
+      - "criquet migrateur élevage"    # French
+    usefulness_prompt: |
+      A video is USEFUL if it covers keeping, breeding or using locusts or
+      grasshoppers as feeder insects: temperature, humidity, moulting,
+      egg laying, diet or housing.
+
+      A video is NOT_USEFUL if locusts only appear as news, a plague or
+      wildlife with no practical care information.
+
+  - name: "Feeder Insects (General)"
+    keywords: ["feeder insect", "feeder insects", "waxworm", "mealworm", "superworm", "hornworm", "isopod"]
+    aliases: ["feeder bug", "feeder bugs", "live food", "live feeder"]
+    title_patterns: ["feeder", "mealworm", "superworm", "hornworm", "waxworm", "wax worm", "isopod"]
+    search_variants:
+      - "mehlwürmer züchten"           # German
+      - "ver de farine élevage"        # French
+      - "gusano de harina cría"        # Spanish
+    usefulness_prompt: |
+      A video is USEFUL if it gives practical information about any feeder
+      insect: breeding, setup, lifecycle, temperature, humidity, feeding or
+      troubleshooting. Overview videos count if they contain facts.
+
+      A video is NOT_USEFUL if the insect is only fishing bait or is only
+      mentioned in passing.
+
+  - name: "Black Soldier Fly"
+    keywords: ["black soldier fly", "black soldier fly larvae", "BSFL", "hermetia illucens"]
+    aliases: ["soldier fly", "BSF larvae"]
+    title_patterns: ["black soldier fly", "hermetia", "bsfl"]
+    search_variants:
+      - "black soldier fly colony"
+      - "schwarze soldatenfliege haltung"   # German
+    usefulness_prompt: |
+      A video is USEFUL if it covers any practical aspect of black soldier
+      flies: setup, lifecycle, temperature, harvesting, composting or use as
+      animal feed.
+
+      A video is NOT_USEFUL if they only appear in passing.
+
+  - name: "Crickets"
+    keywords: ["cricket", "feeder cricket", "house cricket", "cricket breeding", "acheta domesticus", "gryllus bimaculatus"]
+    aliases: ["live crickets", "crickets for reptiles"]
+    title_patterns: ["cricket", "acheta", "gryllus"]
+    search_variants:
+      - "cricket colony setup"
+      - "heimchen zucht reptilien"     # German
+    usefulness_prompt: |
+      A video is USEFUL if it covers keeping, breeding or using feeder
+      crickets: temperature, humidity, egg laying, die-offs, gut-loading or
+      housing.
+
+      A video is NOT_USEFUL if the subject is the sport, wild cricket
+      ecology or food for people.
+
+# Second opinion on usefulness from an LLM (`classify-pending`). Off: grading
+# (`grade-pending`) decides what enters the queue, and this never blocks a video.
+ai_relevance:
+  enabled: false
+  max_per_run: 50
+  default_prompt: |
+    A video is USEFUL if it provides real information, guidance, tutorials
+    or in-depth content about: {topic}
+
+    A video is NOT_USEFUL if it is unrelated, clickbait, or only mentions
+    "{topic}" in passing.

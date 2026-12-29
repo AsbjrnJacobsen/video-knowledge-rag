@@ -1,0 +1,133 @@
+"""Captions, resume and transcript formats. yt-dlp, Whisper and the models are replaced."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from app import captions, processor
+from app.config import Config
+from app.db import init_db
+from app.transcription import _write_whisper_output, _write_whisper_output_cpp
+from app.utils import vtt_to_markdown
+
+
+class TestCaptionLanguage(unittest.TestCase):
+    def _requested(self, subtitles, automatic):
+        """{track type: language} that download_captions asks yt-dlp for."""
+        requested = {}
+
+        def run(cmd, **_):
+            if "--dump-json" in cmd:
+                data = {"subtitles": dict.fromkeys(subtitles, []), "automatic_captions": dict.fromkeys(automatic, [])}
+                return SimpleNamespace(stdout=json.dumps(data), stderr="", returncode=0)
+            kind = "auto" if "--write-auto-subs" in cmd else "manual"
+            requested[kind] = cmd[cmd.index("--sub-lang") + 1]
+            return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(captions.subprocess, "run", run):
+            info = captions.inspect_captions("https://example.com/v")
+            captions.download_captions("https://example.com/v", Path(tmp), info)
+        return requested
+
+    def test_each_track_type_gets_a_language_it_has(self):
+        self.assertEqual(self._requested(["es"], ["en", "es"]), {"manual": "es", "auto": "en"})
+
+    def test_english_is_preferred_when_available(self):
+        self.assertEqual(self._requested(["es", "en-GB"], ["de", "en"]), {"manual": "en-GB", "auto": "en"})
+
+    def test_live_chat_is_not_a_subtitle(self):
+        self.assertEqual(self._requested(["live_chat"], ["en"]), {"auto": "en"})
+
+
+class TestResumeCaptions(unittest.TestCase):
+    def test_restored_captions_are_still_converted_and_registered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conn, _ = init_db(Path(tmp) / "test.sqlite")
+            conn.execute("INSERT INTO videos (video_id, title) VALUES ('v', 'T')")
+            conn.commit()
+            vtt = Path(tmp) / "captions" / "captions_manual.en.vtt"
+            vtt.parent.mkdir()
+            vtt.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello there\n", encoding="utf-8")
+            ctx = processor._Ctx(conn=conn, config=Config(), fts5_available=True, vec_available=False, job_id=1,
+                                 video_id="v", started_at="", output_dir=Path(tmp),
+                                 caption_info=captions.CaptionInfo(has_manual=True))
+            processor._restore_existing_outputs(ctx)
+            with patch.object(processor, "download_captions") as download:
+                processor._step_download_captions(ctx)
+            types = {r[0] for r in conn.execute("SELECT artifact_type FROM artifacts")}
+            text = ctx.transcript_paths["manual"].read_text(encoding="utf-8")
+            conn.close()
+        download.assert_not_called()
+        self.assertIn("Hello there", text)
+        self.assertEqual(types, {"captions_manual", "transcript_manual"})
+
+
+class TestNotesProvider(unittest.TestCase):
+    def test_notes_do_not_depend_on_the_question_server(self):
+        cfg = Config(llm_provider="ollama", notegen_provider="lmstudio")
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "t.md"
+            transcript.write_text("text", encoding="utf-8")
+            ctx = processor._Ctx(conn=None, config=cfg, fts5_available=True, vec_available=False, job_id=1,
+                                 video_id="v", started_at="", output_dir=Path(tmp), clean_transcript_path=transcript)
+            with patch.object(processor, "update_job_status"), \
+                 patch("app.llm.OllamaProvider.is_available", return_value=False), \
+                 patch("app.llm.LMStudioProvider.is_available", return_value=True), \
+                 patch.object(processor, "generate_notes", return_value={}) as generate:
+                processor._step_llm_notes(ctx)
+        generate.assert_called_once()
+        self.assertEqual(ctx.warnings, [])
+
+
+class TestInterruptedTranscription(unittest.TestCase):
+    def _segments(self, fail):
+        for i in range(5):
+            yield SimpleNamespace(start=i, t0=i * 100, text="words that were heard")
+        if fail:
+            raise RuntimeError("cut off")
+
+    def test_half_a_transcript_is_not_mistaken_for_a_finished_one(self):
+        writers = {
+            "faster-whisper": lambda out, segments: _write_whisper_output(out, segments, "en", 1.0),
+            "whisper.cpp": _write_whisper_output_cpp,
+        }
+        for name, write in writers.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                self.assertIsNone(write(out, self._segments(fail=True)))
+                self.assertEqual([p for p in out.rglob("*") if p.is_file()], [])
+
+                done = write(out, self._segments(fail=False))
+                complete = done.read_text(encoding="utf-8")
+                self.assertEqual([p for p in out.rglob("*") if p.is_file()], [done])
+                write(out, self._segments(fail=True))  # a failed second run keeps the good one
+                self.assertEqual(done.read_text(encoding="utf-8"), complete)
+
+
+class TestWhisperCppTimestamps(unittest.TestCase):
+    def test_segment_times_are_in_units_of_10_ms(self):
+        # pywhispercpp.utils.to_timestamp documents 376 -> 00:00:03,760
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_whisper_output_cpp(Path(tmp), [SimpleNamespace(t0=376, t1=500, text="hi")])
+            self.assertIn("**[00:00:03.760]** hi", path.read_text(encoding="utf-8"))
+
+
+class TestVttRepetition(unittest.TestCase):
+    def test_a_sentence_repeated_later_is_kept(self):
+        vtt = ("WEBVTT\n\n00:05.000 --> 00:07.000\nCheck the lid\n\n"
+               "00:18:00.000 --> 00:18:02.000\nCheck the lid\n")
+        self.assertEqual(vtt_to_markdown(vtt), "Check the lid\nCheck the lid")
+
+    def test_rolling_captions_are_not_doubled(self):
+        vtt = ("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nFill the bin\n\n"
+               "00:00:03.000 --> 00:00:03.010\nFill the bin\n\n"
+               "00:00:03.010 --> 00:00:05.000\nFill the bin\nwith dry bran\n\n"
+               "00:00:05.000 --> 00:00:07.000\nwith dry bran\nand add carrot\n")
+        self.assertEqual(vtt_to_markdown(vtt), "Fill the bin\nwith dry bran\nand add carrot")
+
+
+if __name__ == "__main__":
+    unittest.main()

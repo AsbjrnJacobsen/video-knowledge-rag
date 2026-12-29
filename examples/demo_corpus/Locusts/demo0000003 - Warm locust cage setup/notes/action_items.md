@@ -1,0 +1,1 @@
+- [ ] Prepare a 10 cm pot of damp sand

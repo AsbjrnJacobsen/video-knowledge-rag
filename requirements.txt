@@ -1,0 +1,10 @@
+PyYAML>=6.0
+sqlite-vec>=0.1.0
+yt-dlp>=2024.1.0
+pytest>=7.4.0
+
+# Optional: transcribe videos without captions
+# faster-whisper>=1.0.0      # CPU or CUDA
+# pywhispercpp               # whisper.cpp backend
+
+# Not pip packages: ffmpeg (audio, screenshots) and Ollama or LM Studio (notes, answers).
