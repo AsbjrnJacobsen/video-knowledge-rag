@@ -3,12 +3,19 @@ output/
 temp_media/
 data/
 demo_run/
-*.sqlite
-*.sqlite-*
+*.sqlite*
+*.db
+*.db-*
+global_index_*.jsonl
+*.part
 
 # Settings and secrets
 .env
-*cookies*.txt
+.env.*
+!.env.example
+*cookie*.txt
+*cookie*.json
+chat_logs/
 
 # Python
 __pycache__/

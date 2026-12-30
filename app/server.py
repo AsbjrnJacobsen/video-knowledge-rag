@@ -764,7 +764,7 @@ class VKEHandler(BaseHTTPRequestHandler):
         cfg = self._config
         host_arg = payload.get("host") or None
 
-        from app.llm import get_provider, OllamaProvider
+        from app.llm import get_provider, qa_ollama_kwargs, OllamaProvider
         if host_arg:
             base_url = _resolve_host(cfg, str(host_arg))
             provider = OllamaProvider(base_url=base_url, model=getattr(cfg, "ollama_model", "llama3.1:8b"))
@@ -779,16 +779,10 @@ class VKEHandler(BaseHTTPRequestHandler):
             return
 
         question = clean_messages[-1]["content"]
-        from app.prompts import CHAT_SYSTEM_PROMPT, looks_like_no_info
+        from app.prompts import CHAT_SYSTEM_PROMPT, looks_like_no_info, with_notes
         from app.retrieval import gather_context
 
         ctx = gather_context(self._conn, self._vec, cfg, question, article_limit=2)
-
-        system_prompt = CHAT_SYSTEM_PROMPT
-        if ctx.parts:
-            system_prompt += (
-                "\n\nRELEVANT KNOWLEDGE BASE CONTEXT:\n\n" + "\n\n---\n\n".join(ctx.parts)
-            )
 
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -798,7 +792,9 @@ class VKEHandler(BaseHTTPRequestHandler):
 
         full_reply = ""
         try:
-            for token in provider.chat_stream(clean_messages, system_prompt=system_prompt, max_tokens=1024, temperature=cfg.qa_temperature):
+            for token in provider.chat_stream(with_notes(clean_messages, ctx.parts), system_prompt=CHAT_SYSTEM_PROMPT,
+                                              max_tokens=1024, temperature=cfg.qa_temperature,
+                                              **qa_ollama_kwargs(provider, cfg)):
                 full_reply += token
                 self.wfile.write(token.encode("utf-8"))
                 self.wfile.flush()
@@ -979,6 +975,7 @@ def run_server(
         _host = host
 
     server = HTTPServer((host, port), Handler)
+    port = server.server_port  # port 0 means any free port
     if _server_holder is not None:
         _server_holder.append(server)
     url = f"http://{host}:{port}"

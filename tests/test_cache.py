@@ -27,7 +27,7 @@ class TestCleanCache(unittest.TestCase):
     def test_clean_old_files(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg = FakeConfig(Path(tmpdir), retention_days=0)
-            old_file = cfg.temp_path / "old_video.mp3"
+            old_file = cfg.temp_path / "abcdefghijk_audio.mp3"
             old_file.write_bytes(b"fake audio data")
             # Backdate by 2 days
             old_time = time.time() - (2 * 86400 + 10)
@@ -39,11 +39,25 @@ class TestCleanCache(unittest.TestCase):
     def test_keep_recent_files(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             cfg = FakeConfig(Path(tmpdir), retention_days=7)
-            recent_file = cfg.temp_path / "recent_video.mp3"
+            recent_file = cfg.temp_path / "abcdefghijk_audio.mp3"
             recent_file.write_bytes(b"fake audio data")
             removed = clean_temp_cache(cfg)
             self.assertEqual(removed, 0)
             self.assertTrue(recent_file.exists())
+
+    def test_only_its_own_downloads_are_deleted(self):
+        """temp_dir can point at a folder that holds other files. Their age is no reason to delete them."""
+        own = ["abcdefghijk_audio.mp3", "a-c_efghijk_video.mp4", "abcdefghijk_video.f137.mp4.part"]
+        others = ["notes.txt", "vke.sqlite", "summer_video.mp4", "my_audio.mp3", "abcdefghijk.mp3",
+                  "abcdefghijk_audio.txt", "abcdefghijk_video.sqlite"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cfg = FakeConfig(Path(tmpdir))
+            for name in own + others:
+                path = cfg.temp_path / name
+                path.write_bytes(b"x")
+                os.utime(path, (1, 1))
+            self.assertEqual(clean_temp_cache(cfg), len(own))
+            self.assertEqual(sorted(p.name for p in cfg.temp_path.iterdir()), sorted(others))
 
     def test_does_not_touch_output_dir(self):
         with tempfile.TemporaryDirectory() as tmpdir:

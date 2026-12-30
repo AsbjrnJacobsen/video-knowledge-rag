@@ -32,8 +32,9 @@ class TestLoadConfig(unittest.TestCase):
         self.assertEqual(cfg.ollama_base_url, "http://192.0.2.10:11434")
 
     def test_config_can_opt_out_of_the_environment(self):
-        env = {"VKE_DATABASE_PATH": "/real/notes.sqlite"}
-        self.assertEqual(self._load("ollama_model: m\n", env=env).database_path, "/real/notes.sqlite")
+        real = str(self.dir / "real" / "notes.sqlite")  # load_config creates the folder
+        env = {"VKE_DATABASE_PATH": real}
+        self.assertEqual(self._load("ollama_model: m\n", env=env).database_path, real)
         cfg = self._load("ignore_environment: true\ndatabase_path: demo.sqlite\n", env=env)
         self.assertEqual(cfg.database_file, self.dir.resolve() / "demo.sqlite")
 

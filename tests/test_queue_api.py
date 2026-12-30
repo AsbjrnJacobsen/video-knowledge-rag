@@ -49,9 +49,28 @@ def _request(url, method="GET", body=None, timeout=5, headers=None):
         return e.code, json.loads(e.read().decode("utf-8"))
 
 
-class TestQueueAPI(unittest.TestCase):
-    PORT = 18765  # fixed high port, unlikely to collide with the real 8765 serve instance
+def _start_server(cfg, enable_queue_api):
+    """Start run_server() on a free port. Returns (server, thread).
 
+    The port comes from the server object itself. With a fixed port, another program
+    that already used it was taken for the test server, and got the test's requests."""
+    holder: list = []
+    thread = threading.Thread(
+        target=run_server,
+        kwargs=dict(config=cfg, port=0, open_browser=False, host="127.0.0.1",
+                    enable_queue_api=enable_queue_api, _server_holder=holder),
+        daemon=True,
+    )
+    thread.start()
+    deadline = time.time() + 5
+    while not holder:  # filled right after the port is bound, so requests are queued from then on
+        if not thread.is_alive() or time.time() > deadline:
+            raise RuntimeError("The test server did not start")
+        time.sleep(0.01)
+    return holder[0], thread
+
+
+class TestQueueAPI(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls._tmpdir = tempfile.TemporaryDirectory()
@@ -67,27 +86,8 @@ class TestQueueAPI(unittest.TestCase):
         cfg.database_path = str(db_path)
         cfg._base_dir = Path(cls._tmpdir.name)
 
-        cls._server_holder = []
-        cls._server_thread = threading.Thread(
-            target=run_server,
-            kwargs=dict(config=cfg, port=cls.PORT, open_browser=False,
-                        host="127.0.0.1", enable_queue_api=True,
-                        _server_holder=cls._server_holder),
-            daemon=True,
-        )
-        cls._server_thread.start()
-        # Poll for readiness instead of a fixed sleep — HTTPServer binds
-        # synchronously but the thread needs a moment to reach serve_forever().
-        deadline = time.time() + 5
-        last_err = None
-        while time.time() < deadline:
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.PORT}/", timeout=1)
-                return
-            except Exception as e:
-                last_err = e
-                time.sleep(0.1)
-        raise RuntimeError(f"Test server never became reachable: {last_err}")
+        cls._server, cls._server_thread = _start_server(cfg, enable_queue_api=True)
+        cls.PORT = cls._server.server_port
 
     @classmethod
     def tearDownClass(cls):
@@ -95,8 +95,7 @@ class TestQueueAPI(unittest.TestCase):
         # thread's `finally` closes both sqlite connections, then join it
         # before touching the temp dir — on Windows an open sqlite handle
         # blocks TemporaryDirectory.cleanup() with a PermissionError.
-        if cls._server_holder:
-            cls._server_holder[0].shutdown()
+        cls._server.shutdown()
         cls._server_thread.join(timeout=5)
         cls._tmpdir.cleanup()
 
@@ -252,8 +251,6 @@ class TestQueueAPIDisabledByDefault(unittest.TestCase):
     """A plain `serve` (no --enable-queue-api) must not expose the endpoints —
     this is the safety default the feature was built with."""
 
-    PORT = 18766
-
     @classmethod
     def setUpClass(cls):
         cls._tmpdir = tempfile.TemporaryDirectory()
@@ -265,28 +262,12 @@ class TestQueueAPIDisabledByDefault(unittest.TestCase):
         cfg.database_path = str(db_path)
         cfg._base_dir = Path(cls._tmpdir.name)
 
-        cls._server_holder = []
-        cls._server_thread = threading.Thread(
-            target=run_server,
-            kwargs=dict(config=cfg, port=cls.PORT, open_browser=False,
-                        host="127.0.0.1", enable_queue_api=False,
-                        _server_holder=cls._server_holder),
-            daemon=True,
-        )
-        cls._server_thread.start()
-        deadline = time.time() + 5
-        while time.time() < deadline:
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{cls.PORT}/", timeout=1)
-                return
-            except Exception:
-                time.sleep(0.1)
-        raise RuntimeError("Test server never became reachable")
+        cls._server, cls._server_thread = _start_server(cfg, enable_queue_api=False)
+        cls.PORT = cls._server.server_port
 
     @classmethod
     def tearDownClass(cls):
-        if cls._server_holder:
-            cls._server_holder[0].shutdown()
+        cls._server.shutdown()
         cls._server_thread.join(timeout=5)
         cls._tmpdir.cleanup()
 

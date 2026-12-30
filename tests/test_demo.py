@@ -27,11 +27,13 @@ class TestDemoFolder(unittest.TestCase):
 
     def test_later_commands_with_its_config_ignore_the_environment(self):
         self._build()
-        real = {"VKE_DATABASE_PATH": "/real/notes.sqlite", "VKE_OUTPUT_DIR": "/real/output"}
+        outside = Path(self._tmp.name) / "real"
+        real = {"VKE_DATABASE_PATH": str(outside / "notes.sqlite"), "VKE_OUTPUT_DIR": str(outside / "output")}
         with patch.dict("os.environ", real):
             cfg = load_config(str(self.run_dir / "config.yaml"))  # as app.main does for --config
         for path in (cfg.database_file, cfg.output_path, cfg.temp_path):
             self.assertIn(self.run_dir.resolve(), path.resolve().parents)
+        self.assertFalse(outside.exists())
 
     def test_a_folder_it_did_not_make_is_never_deleted(self):
         self.run_dir.mkdir()

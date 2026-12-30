@@ -61,6 +61,19 @@ relevant information for this question, and STOP there — no matter what the qu
 that with "general guidance" or advice drawn from your own pretrained knowledge instead of the notes; that is
 the same fabrication failure as inventing a number, just dressed up as being helpful."""
 
+
+def with_notes(history: list[dict], parts: list[str]) -> list[dict]:
+    """The messages to send for a chat turn: the last question gets its notes in front of it.
+
+    The same frame as ask-notes uses. `history` keeps the bare question, so the notes of
+    earlier turns are not sent again."""
+    if not parts:
+        return history
+    notes = "\n\n---\n\n".join(parts)
+    question = history[-1]["content"]
+    return history[:-1] + [{"role": "user", "content": f"NOTES:\n{notes}\n\nQUESTION: {question}"}]
+
+
 # Post-hoc heuristic: does the answer look like an "I don't know" / no-info bail-out?
 # Used to decide whether to still print "Sources: ..." after a reply that says it found nothing.
 # The digit check matters: "doesn't mention 45C... it actually recommends 25-30C" also matches the

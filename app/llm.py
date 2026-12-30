@@ -186,14 +186,14 @@ class OllamaProvider(LLMProvider):
             options["top_k"] = top_k
         if repeat_penalty:
             options["repeat_penalty"] = repeat_penalty
+        # Unlike /api/generate, /api/chat has no "system" field. It ignores one without an error.
+        system = [{"role": "system", "content": system_prompt}] if system_prompt else []
         payload: dict = {
             "model": self.model,
-            "messages": messages,
+            "messages": system + messages,
             "stream": True,
             "options": options,
         }
-        if system_prompt:
-            payload["system"] = system_prompt
         try:
             data = json.dumps(payload).encode("utf-8")
             req = urllib.request.Request(

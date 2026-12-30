@@ -405,7 +405,7 @@ def _strip_markdown(text: str) -> str:
 def cmd_chat(args) -> None:
     import sys
     from app.llm import get_provider, qa_ollama_kwargs
-    from app.prompts import CHAT_SYSTEM_PROMPT
+    from app.prompts import CHAT_SYSTEM_PROMPT, with_notes
     from app.retrieval import gather_context
 
     from app.llm import OllamaProvider as _OllamaProvider
@@ -452,23 +452,11 @@ def cmd_chat(args) -> None:
 
         history.append({"role": "user", "content": user_input})
 
-        # Context goes into an explicit per-turn "NOTES:\n...\n\nQUESTION:" frame on the
-        # message actually sent to the model — the same structure ask-notes uses — rather than
-        # only the system prompt, which an 8B model appears to weight less reliably (the chat
-        # eval showed turn-1 fabrication against genuinely relevant context before this). The
-        # persisted `history` list keeps the bare question only, so context doesn't bloat/
-        # duplicate across turns — only the message actually sent for THIS turn carries it.
-        call_messages = history
-        if ctx.parts:
-            context_text = "\n\n---\n\n".join(ctx.parts)
-            turn_content = f"NOTES:\n{context_text}\n\nQUESTION: {user_input}"
-            call_messages = history[:-1] + [{"role": "user", "content": turn_content}]
-
         print("\n" + "_" * 60)
         print("LLM: ", end="", flush=True)
         reply = ""
         try:
-            for token in provider.chat_stream(call_messages, system_prompt=CHAT_SYSTEM_PROMPT, max_tokens=1024, temperature=cfg.qa_temperature, **ollama_kwargs):
+            for token in provider.chat_stream(with_notes(history, ctx.parts), system_prompt=CHAT_SYSTEM_PROMPT, max_tokens=1024, temperature=cfg.qa_temperature, **ollama_kwargs):
                 reply += token
         except Exception as e:
             print(f"\n[error: {e}]")
@@ -653,7 +641,7 @@ def cmd_eval_chat(args) -> None:
 
     from app.eval import score_chat_turn, check_contradiction
     from app.llm import get_provider, qa_ollama_kwargs
-    from app.prompts import CHAT_SYSTEM_PROMPT
+    from app.prompts import CHAT_SYSTEM_PROMPT, with_notes
     from app.retrieval import gather_context
 
     state = get_state()
@@ -702,21 +690,13 @@ def cmd_eval_chat(args) -> None:
 
             history.append({"role": "user", "content": question})
 
-            # Mirrors cmd_chat exactly (see its comment) — context goes into an explicit
-            # per-turn "NOTES:\n...\n\nQUESTION:" frame on the sent message, not the system
-            # prompt; `history` itself keeps the bare question so it doesn't bloat across turns.
-            call_messages = history
-            if ctx.parts:
-                turn_content = f"NOTES:\n{context_text}\n\nQUESTION: {question}"
-                call_messages = history[:-1] + [{"role": "user", "content": turn_content}]
-
             # chat_stream is the real production code path (cmd_chat uses it, not generate())
             # — collect its tokens the same way cmd_chat does, so this eval exercises the
             # exact behavior a live chat session would produce.
             reply = ""
             try:
                 for token in provider.chat_stream(
-                    call_messages, system_prompt=CHAT_SYSTEM_PROMPT, max_tokens=1024,
+                    with_notes(history, ctx.parts), system_prompt=CHAT_SYSTEM_PROMPT, max_tokens=1024,
                     temperature=cfg.qa_temperature, **ollama_kwargs,
                 ):
                     reply += token

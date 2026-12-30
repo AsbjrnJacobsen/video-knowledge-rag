@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -10,14 +11,18 @@ from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
 
+# The names app/media.py gives its downloads: the 11 characters of a YouTube ID, then _audio or
+# _video, and a media type or what yt-dlp calls a half-finished file. temp_dir can hold other
+# files too, so nothing with another name is deleted, however old it is.
+_OWN_FILE = re.compile(
+    r"[\w-]{11}_(audio|video)\.(.+\.)?(mp3|m4a|webm|ogg|opus|mp4|mkv|avi|ytdl|part(-Frag\d+)?)"
+)
+
 
 def clean_temp_cache(config: Config) -> int:
     """
-    Remove old temporary media files from temp_dir.
-    - Removes failed media older than failed_media_retention_days.
-    - Removes orphaned partial files.
-    - Never touches the output directory.
-    Returns number of files removed.
+    Delete the program's own downloads, also half-finished ones, from temp_dir when they
+    are older than failed_media_retention_days. Returns the number of files deleted.
     """
     temp_path = config.temp_path
     if not temp_path.exists():
@@ -28,7 +33,7 @@ def clean_temp_cache(config: Config) -> int:
     removed = 0
 
     for f in temp_path.iterdir():
-        if not f.is_file():
+        if not _OWN_FILE.fullmatch(f.name) or not f.is_file():
             continue
 
         try:

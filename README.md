@@ -89,7 +89,9 @@ Shared settings are in `config.yaml`. Addresses and private paths go in `.env`; 
 - Most of the gain came from switching model setup and retrieving 10 videos instead of 5.
 - The last change, searching note chunks instead of whole videos, did not raise the score. The setup before it scored 0.863, and 0.873 when I ran it again unchanged. I kept the change because retrieval recall rose from 0.21 to 0.37. That also means most of the expected videos are still not retrieved.
 
-**Multi-turn chat is not solved.** It went from 0.05 to 0.10, and 5 of 6 test conversations still fail, mostly because the model invents an answer when it should say the notes do not cover it. Better retrieval and stricter prompts did not fix it.
+**Multi-turn chat is not solved.** It went from 0.05 to 0.10 with 5 of 6 test conversations failing, mostly because the model invented an answer when it should have said that the notes do not cover it. I tried stricter instructions twice, and neither helped. The one change that did was to move the notes out of the instructions and into the question.
+
+A review of this copy found something I had missed. The chat sent its instructions to Ollama in a `system` field, which `/api/chat` does not have. Ollama ignores unknown fields without an error, so the model never saw the instructions, and all 16 chat evaluations ran that way. The web chat still had the notes in that field too: it answered without them, but listed them as sources. Both are fixed here, and `tests/test_chat_requests.py` checks the request itself. I have not scored the chat again since, so I do not know how much of the problem this explains.
 
 The question sets behind these numbers were written from other people's videos, so they are not published. `tests/eval/` has invented examples in the same format.
 
@@ -99,7 +101,7 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-30 (Windows 11, Python 3.12): **472 passed**. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **477 passed**. A GitHub Actions workflow is set up to run the tests and the demo on both systems. It has not run on GitHub yet. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. I have not re-run downloads, transcription or real model answers from this copy.
 
@@ -110,7 +112,6 @@ For this copy I also ran the demo, the web pages and the question commands again
 - Embeddings do not record which model made them. If you change the embedding model, the old ones must be made again.
 - The check for invented numbers only compares digits. If the notes mention 50% humidity, an invented "50% protein" passes.
 - `app/search_relevance.py`, a scoring filter with its own tests, is no longer called by the search. A plain reject list replaced it.
-- The web chat builds its prompt differently from the command-line chat, so the chat evaluation does not cover it.
 - The web page has no login. It listens on localhost unless you change it. It only answers to localhost, an IP address or the name of the machine, and the chat refuses requests from other web pages.
 - The optional job API has no login either, so it only runs on localhost and refuses requests from other web pages. Any program on the machine can still use it. A worker on another machine needs an SSH tunnel, and the client for it is not included.
 - A worker that hangs for more than six hours and then wakes up can still write to a job another worker has taken over.
@@ -121,13 +122,13 @@ For this copy I also ran the demo, the web pages and the question commands again
 - `process --workers N`, `process-nightly` and `process-local` index full text but skip embeddings. Run `embed-chunks --source notes` afterwards.
 - The prompts are written for one topic. Another topic means editing them.
 - Downloads depend on yt-dlp and break when YouTube changes.
-- Used and tested on Windows only. `schedule-nightly` uses the Windows Task Scheduler. There is no CI.
+- Used on Windows only. The tests and the demo also pass on Linux, but nothing else has been tried there. `schedule-nightly` uses the Windows Task Scheduler.
 
 ## How it was made
 
 AI coding agents wrote most of the code. I set the requirements, chose between solutions, tested and approved.
 
-This is a cleaned copy of a private project, without its history, work logs and data. Preparing it, including reviews by a second AI model, turned up bugs that are now fixed and covered by tests. The worst: any command could put a running job back in the queue, `reset-db` left articles and embeddings behind, temperatures with decimals or a minus were converted wrongly, and the reject list was never applied. The scores above were measured before these fixes.
+This is a cleaned copy of a private project, without its history, work logs and data. Preparing it, including reviews by a second AI model, turned up bugs that are now fixed and covered by tests. The worst: the chat instructions never reached the model (see above), any command could put a running job back in the queue, `reset-db` left articles and embeddings behind, temperatures with decimals or a minus were converted wrongly, and the reject list was never applied. The scores above were measured before these fixes.
 
 ## License
 
