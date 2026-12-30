@@ -91,7 +91,9 @@ Shared settings are in `config.yaml`. Addresses and private paths go in `.env`; 
 
 **Multi-turn chat is not solved.** It went from 0.05 to 0.10 with 5 of 6 test conversations failing, mostly because the model invented an answer when it should have said that the notes do not cover it. I tried stricter instructions twice, and neither helped. The one change that did was to move the notes out of the instructions and into the question.
 
-A review of this copy found something I had missed. The chat sent its instructions to Ollama in a `system` field, which `/api/chat` does not have. Ollama ignores unknown fields without an error, so the model never saw the instructions, and all 16 chat evaluations ran that way. The web chat still had the notes in that field too: it answered without them, but listed them as sources. Both are fixed here, and `tests/test_chat_requests.py` checks the request itself. I have not scored the chat again since, so I do not know how much of the problem this explains.
+A review of this copy found something I had missed. The chat sent its instructions to Ollama in a `system` field, which `/api/chat` does not have. Ollama ignores unknown fields without an error, so the model never saw the instructions, and all 16 chat evaluations ran that way. The web chat still had the notes in that field too: it answered without them, but listed them as sources. Both are fixed here, and `tests/test_chat_requests.py` checks the request itself.
+
+I then ran the four invented conversations in `tests/eval/` three times with the old and the new code, on the same local model (Llama 3.1 8B). The average score rose from 0.23 to 0.53. With the old code, 7 of 24 answers had invented numbers. With the new code, none did. The five answers that still fail are all correct refusals, in words the check does not know. This is a small test with keyword search only and without the grade from a model. It shows that the fix works, not how good the chat is. The real questions have not been scored again.
 
 The question sets behind these numbers were written from other people's videos, so they are not published. `tests/eval/` has invented examples in the same format.
 
@@ -103,7 +105,7 @@ python -m pytest tests -q
 
 Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **477 passed**. A GitHub Actions workflow is set up to run the tests and the demo on both systems. It has not run on GitHub yet. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
-For this copy I also ran the demo, the web pages and the question commands against a fake model server. I have not re-run downloads, transcription or real model answers from this copy.
+For this copy I also ran the demo, the web pages and the question commands against a fake model server. The chat has been run with a real model (see above). I have not re-run downloads, transcription or note writing from this copy.
 
 ## Known limitations
 
