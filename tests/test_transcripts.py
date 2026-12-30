@@ -106,6 +106,43 @@ class TestNotesProvider(unittest.TestCase):
         self.assertEqual(ctx.warnings, [])
 
 
+class TestNoNotes(unittest.TestCase):
+    def _warnings(self, transcript):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.md"
+            path.write_text(transcript, encoding="utf-8")
+            ctx = processor._Ctx(conn=None, config=Config(), fts5_available=True, vec_available=False, job_id=1,
+                                 video_id="v", started_at="", output_dir=Path(tmp), clean_transcript_path=path)
+            with patch.object(processor, "update_job_status"), \
+                 patch.object(processor, "is_notegen_available", return_value=True), \
+                 patch.object(processor, "generate_notes", return_value={"summary": None}):
+                processor._step_llm_notes(ctx)
+        return ctx.warnings
+
+    def test_a_model_that_gives_no_notes_is_reported(self):
+        """The job used to end as DONE_HIGH_CONFIDENCE without notes and without a warning."""
+        self.assertEqual(len(self._warnings("words that were spoken " * 300)), 1)
+        self.assertEqual(self._warnings("[MUSIC PLAYING] " * 20), [])  # nothing was said, so no notes are right
+
+
+class TestResumeFolder(unittest.TestCase):
+    def test_a_job_goes_on_in_the_folder_it_started_in(self):
+        """A new title or category gave a new folder, so everything was made again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            conn, _ = init_db(Path(tmp) / "test.sqlite")
+            conn.execute("INSERT INTO videos (video_id, title) VALUES ('v', 'T')")
+            conn.commit()
+            cfg = Config(output_dir="output", _base_dir=Path(tmp))
+            folders = []
+            for title, category in (("T", None), ("New title", "Mealworms")):
+                ctx = processor._Ctx(conn=conn, config=cfg, fts5_available=True, vec_available=False, job_id=1,
+                                     video_id="v", started_at="", title=title, category=category)
+                processor._step_create_output_dir(ctx)
+                folders.append(ctx.output_dir)
+            conn.close()
+        self.assertEqual(folders[0], folders[1])
+
+
 class TestInterruptedTranscription(unittest.TestCase):
     def _segments(self, fail):
         for i in range(5):

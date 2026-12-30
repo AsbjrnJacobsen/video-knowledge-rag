@@ -73,7 +73,7 @@ python -m app.main grade-pending
 python -m app.main queue --limit 5
 python -m app.main process --limit 1
 python -m app.main ask-notes "How warm should a mealworm bin be?"
-python -m app.main eval-qa                                 # needs your own question set
+python -m app.main eval-qa --set my_questions.yaml         # your own questions; without --set it uses the invented ones
 ```
 
 Shared settings are in `config.yaml`. Addresses and private paths go in `.env`; copy `.env.example`. `python -m app.main --help` lists all 37 commands.
@@ -99,7 +99,7 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-30 (Windows 11, Python 3.12): **467 passed**. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Windows 11, Python 3.12): **472 passed**. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. I have not re-run downloads, transcription or real model answers from this copy.
 
@@ -107,10 +107,11 @@ For this copy I also ran the demo, the web pages and the question commands again
 
 - `app/main.py` is over 2,000 lines. It holds every command and both evaluation loops, and should be split up.
 - The notes are written from the first 12,000 characters of a transcript (`llm_max_transcript_chars`). What comes later in a long video is not in the notes. It can only be found with a full-text search.
+- Embeddings do not record which model made them. If you change the embedding model, the old ones must be made again.
 - The check for invented numbers only compares digits. If the notes mention 50% humidity, an invented "50% protein" passes.
 - `app/search_relevance.py`, a scoring filter with its own tests, is no longer called by the search. A plain reject list replaced it.
 - The web chat builds its prompt differently from the command-line chat, so the chat evaluation does not cover it.
-- The web page has no login. It listens on localhost unless you change it. The chat refuses requests from other web pages.
+- The web page has no login. It listens on localhost unless you change it. It only answers to localhost, an IP address or the name of the machine, and the chat refuses requests from other web pages.
 - The optional job API has no login either, so it only runs on localhost and refuses requests from other web pages. Any program on the machine can still use it. A worker on another machine needs an SSH tunnel, and the client for it is not included.
 - A worker that hangs for more than six hours and then wakes up can still write to a job another worker has taken over.
 - If a transcription passes the time limit (10 minutes), the job goes on without it, but Whisper is not stopped. It keeps running, the program cannot exit until it is done, and a late transcript still ends up in the video's folder.

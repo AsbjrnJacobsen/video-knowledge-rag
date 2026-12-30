@@ -34,7 +34,7 @@ from app.screenshots import extract_screenshots
 from app.strategy import classify_video_type, select_strategy, ProcessingStrategy
 from app.transcription import transcribe_audio, generate_clean_transcript, check_whisper_backend
 import concurrent.futures
-from app.utils import utc_now, check_ffmpeg, check_faster_whisper, global_index_filename
+from app.utils import has_real_transcript, utc_now, check_ffmpeg, check_faster_whisper, global_index_filename
 
 logger = get_logger(__name__)
 
@@ -324,7 +324,10 @@ def _step_load_metadata(ctx: _Ctx) -> bool:
 
 def _step_create_output_dir(ctx: _Ctx) -> bool:
     from app.categories import category_output_dir
-    ctx.output_dir = category_output_dir(
+    # The folder from an earlier run wins, so a new title or category does not hide what is already made.
+    row = ctx.conn.execute("SELECT output_folder FROM videos WHERE video_id = ?", (ctx.video_id,)).fetchone()
+    earlier = ctx.config.resolve_path(row["output_folder"]) if row and row["output_folder"] else None
+    ctx.output_dir = earlier if earlier and earlier.is_dir() else category_output_dir(
         ctx.config.output_path, ctx.category, ctx.video_id, ctx.title
     )
     ctx.output_dir.mkdir(parents=True, exist_ok=True)
@@ -602,6 +605,8 @@ def _step_llm_notes(ctx: _Ctx) -> bool:
             for note_type, note_path in llm_results.items():
                 if note_path:
                     record_artifact(ctx.conn, ctx.video_id, f"notes_{note_type}", str(note_path))
+            if not ctx.llm_used and has_real_transcript(source_transcript.read_text(encoding="utf-8", errors="replace")):
+                ctx.warnings.append("The model returned no notes")
         else:
             ctx.warnings.append("LLM provider not available — notes skipped")
     else:

@@ -99,6 +99,9 @@ def discover_videos(
             else:
                 raw_results = _search_with_sort(query, per_query_limit, sort_mode)
 
+            if raw_results is None:
+                continue  # not recorded, so the next search tries it again
+
             batch_found = 0
             batch_new = 0
 
@@ -178,8 +181,8 @@ def discover_videos(
 # Sort-aware search
 # ---------------------------------------------------------------------------
 
-def _search_with_sort(keyword: str, limit: int, sort_mode: str) -> list[dict[str, Any]]:
-    """Run a search with an optional sort mode."""
+def _search_with_sort(keyword: str, limit: int, sort_mode: str) -> Optional[list[dict[str, Any]]]:
+    """Run a search with an optional sort mode. None if it failed, which is not the same as no results."""
     if sort_mode == "relevance":
         return _search_youtube(keyword, limit)
 
@@ -211,10 +214,10 @@ def _search_with_sort(keyword: str, limit: int, sort_mode: str) -> list[dict[str
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:
         logger.error("yt-dlp sorted search timed out (mode=%s, keyword=%r)", sort_mode, keyword)
-        return []
+        return None
     except FileNotFoundError:
         logger.error("yt-dlp not found in PATH")
-        return []
+        return None
 
     if result.returncode != 0 and not result.stdout.strip():
         logger.warning(
@@ -242,9 +245,9 @@ def _search_with_sort(keyword: str, limit: int, sort_mode: str) -> list[dict[str
 # Paginated yt-dlp search
 # ---------------------------------------------------------------------------
 
-def _search_paginated(keyword: str, total_limit: int, page_size: int) -> list[dict[str, Any]]:
+def _search_paginated(keyword: str, total_limit: int, page_size: int) -> Optional[list[dict[str, Any]]]:
     """
-    Collect up to total_limit results using multiple yt-dlp calls if needed.
+    Collect up to total_limit results using multiple yt-dlp calls if needed. None if the first one failed.
     """
     if total_limit <= page_size:
         return _search_youtube(keyword, total_limit)
@@ -253,6 +256,8 @@ def _search_paginated(keyword: str, total_limit: int, page_size: int) -> list[di
     all_results: list[dict[str, Any]] = []
 
     page1 = _search_youtube(keyword, page_size)
+    if page1 is None:
+        return None
     for item in page1:
         vid_id = item.get("id")
         if vid_id and vid_id not in seen_ids:
@@ -279,7 +284,7 @@ def _search_paginated(keyword: str, total_limit: int, page_size: int) -> list[di
         variant_keyword = f"{keyword} {modifier}"
         remaining = total_limit - len(all_results)
         batch = _search_youtube(variant_keyword, min(page_size, remaining + 5))
-        for item in batch:
+        for item in batch or []:
             vid_id = item.get("id")
             if vid_id and vid_id not in seen_ids:
                 seen_ids.add(vid_id)
@@ -292,8 +297,8 @@ def _search_paginated(keyword: str, total_limit: int, page_size: int) -> list[di
     return all_results[:total_limit]
 
 
-def _search_youtube(keyword: str, limit: int) -> list[dict[str, Any]]:
-    """Run a single yt-dlp ytsearchN: query."""
+def _search_youtube(keyword: str, limit: int) -> Optional[list[dict[str, Any]]]:
+    """Run a single yt-dlp ytsearchN: query. None if it failed."""
     search_query = f"ytsearch{limit}:{keyword}"
     cmd = [
         "yt-dlp",
@@ -310,14 +315,14 @@ def _search_youtube(keyword: str, limit: int) -> list[dict[str, Any]]:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:
         logger.error("yt-dlp search timed out for keyword: %r", keyword)
-        return []
+        return None
     except FileNotFoundError:
         logger.error("yt-dlp not found in PATH")
-        return []
+        return None
 
     if result.returncode != 0 and not result.stdout.strip():
         logger.error("yt-dlp search failed: %s", result.stderr[:500])
-        return []
+        return None
 
     items = []
     for line in result.stdout.strip().splitlines():

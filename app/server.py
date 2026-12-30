@@ -6,6 +6,7 @@ import datetime
 import html as html_mod
 import ipaddress
 import json
+import socket
 import sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -185,6 +186,7 @@ class VKEHandler(BaseHTTPRequestHandler):
     # separate from `_conn` so the browsing/chat UI's read-only guarantee is
     # never weakened by adding this.
     _queue_conn: Optional[sqlite3.Connection] = None
+    _host: str = "localhost"  # what `serve --host` was given
 
     # Socket read/write timeout. HTTPServer is single-threaded — a client that opens a
     # connection and never finishes sending a request would otherwise block every other
@@ -199,6 +201,8 @@ class VKEHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         params = parse_qs(parsed.query)
+        if self._refuse_unknown_host():
+            return
 
         try:
             if path == "/":
@@ -221,6 +225,8 @@ class VKEHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        if self._refuse_unknown_host():
+            return
         try:
             if path == "/api/chat":
                 self._handle_chat_api()
@@ -233,6 +239,21 @@ class VKEHandler(BaseHTTPRequestHandler):
         except Exception as e:
             logger.exception("POST error: %s", e)
             self._send_json(500, {"error": str(e)})
+
+    def _refuse_unknown_host(self) -> bool:
+        """
+        A web page can point its own hostname at this machine and then read the notes. The browser
+        still sends that name in Host, so only names that must mean this machine are answered.
+        """
+        try:
+            name = urlparse(f"//{self.headers.get('Host', '')}").hostname or ""
+        except ValueError:
+            name = ""
+        machine = socket.gethostname().lower()
+        if name in ("localhost", self._host.lower(), machine, f"{machine}.local") or _is_ip_address(name):
+            return False
+        self._send_json(403, {"error": "Unknown host name. Use localhost or the IP address."})
+        return True
 
     # ------------------------------------------------------------------
     # Pages
@@ -888,6 +909,14 @@ def _fmt_duration(seconds: Optional[int]) -> str:
 # Server entry point
 # ---------------------------------------------------------------------------
 
+def _is_ip_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def _is_loopback(host: str) -> bool:
     if host.lower() == "localhost":
         return True
@@ -947,6 +976,7 @@ def run_server(
         _conn = conn
         _vec = vec
         _queue_conn = queue_conn
+        _host = host
 
     server = HTTPServer((host, port), Handler)
     if _server_holder is not None:

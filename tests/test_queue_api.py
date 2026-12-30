@@ -217,6 +217,13 @@ class TestQueueAPI(unittest.TestCase):
             status, _ = _request(self._url("/api/chat"), method="POST", body={}, headers={"Origin": origin})
             self.assertEqual((origin, status), (origin, expected))  # 400: let in, but the body has no messages
 
+    def test_a_hostname_pointed_at_this_machine_is_refused_everywhere(self):
+        # Such a page has the same Origin as Host, and could read the notes.
+        other = {"Host": f"other.example:{self.PORT}", "Origin": f"http://other.example:{self.PORT}"}
+        for path, method, body in (("/", "GET", None), ("/search?q=x", "GET", None), ("/api/chat", "POST", {})):
+            with self.subTest(path):
+                self.assertEqual(_request(self._url(path), method=method, body=body, headers=other)[0], 403)
+
     def test_json_that_is_not_an_object_gives_400(self):
         for path in ("/api/complete-job", "/api/chat"):
             for body in ([], "text", 5):

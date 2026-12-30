@@ -1,8 +1,10 @@
 """Tests for the search limit in app/discovery.py. YouTube is replaced with fixed results."""
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.config import Config
@@ -40,6 +42,16 @@ class TestSearchLimit(unittest.TestCase):
         self._search(1, {"mealworm": ["a"]})
         results = {"mealworm": ["a"], "mealworm farm": ["b"], "mealworm bin": ["c"]}
         self.assertEqual(self._search(1, results), (1, ["mealworm", "mealworm farm"]))
+
+    def test_a_failed_search_is_tried_again(self):
+        """It was saved as a search without results, so the next one was skipped for a week."""
+        failed = SimpleNamespace(returncode=1, stdout="", stderr="HTTP Error 429")
+        cfg = Config(search_skip_recent_days=7)
+        empty = SimpleNamespace(returncode=0, stdout="", stderr="")  # worked, but found nothing
+        for reply, saved in ((failed, 0), (subprocess.TimeoutExpired("yt-dlp", 120), 0), (empty, 1)):
+            with patch("app.discovery.subprocess.run", side_effect=[reply]):
+                discover_videos(self.conn, cfg, "mealworm", 5)
+            self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM search_runs").fetchone()[0], saved)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ class CommandTestBase(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.cfg_file = self.tmp / "config.yaml"
-        self.cfg_file.write_text("output_dir: output\ntemp_dir: temp\ndatabase_path: test.sqlite\n",
+        self.cfg_file.write_text("output_dir: output\ntemp_dir: temp\ndatabase_path: test.sqlite\n"
+                                 "ignore_environment: true\n",
                                  encoding="utf-8")
         self.conn, self.fts5 = init_db(self.tmp / "test.sqlite")
 
@@ -53,6 +54,19 @@ class CommandTestBase(unittest.TestCase):
     def _status(self, video_id):
         row = self.conn.execute("SELECT status FROM jobs WHERE video_id = ?", (video_id,)).fetchone()
         return row and row[0]
+
+
+class TestIsolation(CommandTestBase):
+    def test_a_real_database_in_the_environment_is_never_touched(self):
+        """These tests run reset-db. With VKE_DATABASE_PATH set, it emptied that database instead."""
+        real, _ = init_db(self.tmp / "real.sqlite")
+        real.execute("INSERT INTO videos (video_id, title) VALUES ('mine', 'T')")
+        real.commit()
+        with patch.dict("os.environ", {"VKE_DATABASE_PATH": str(self.tmp / "real.sqlite")}):
+            self._run("reset-db", "--yes")
+        left = real.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
+        real.close()
+        self.assertEqual(left, 1)
 
 
 class TestRunningJobs(CommandTestBase):
