@@ -69,6 +69,13 @@ class TestImportedVideos(CommandTestBase):
         self.assertEqual(self.conn.execute("SELECT video_id, status FROM jobs").fetchall()[0][:],
                          ("copied00001", "DONE_HIGH_CONFIDENCE"))
 
+    def test_videos_indexed_before_this_was_fixed_are_repaired(self):
+        self.conn.execute("INSERT INTO videos (video_id, title) VALUES ('older000001', 'Older')")
+        self.conn.execute("INSERT INTO knowledge_index (video_id, text) VALUES ('older000001', 'transcript')")
+        self.conn.commit()
+        self._run("reindex-all")
+        self.assertNotIn("No processed videos", self._run("export"))
+
     def test_a_job_that_already_exists_keeps_its_status(self):
         folder = self.tmp / "output" / "Opdigtet"
         (folder / "transcripts").mkdir(parents=True)
@@ -107,6 +114,24 @@ class TestEmbedChunks(CommandTestBase):
         with patch("app.embeddings.store_chunk_embeddings", return_value=1) as store:
             out = self._run("embed-chunks", "--source", "notes", "--limit", "1")
         self.assertEqual([call.args[1] for call in store.call_args_list], ["video2"], out)
+        with patch("app.embeddings.store_chunk_embeddings", return_value=1) as store:
+            self._run("embed-chunks", "--source", "notes", "--limit", "-1")  # as in SQLite: no limit
+        self.assertEqual(store.call_count, 2)
+
+    def test_a_video_that_is_deleted_during_the_run_is_passed_over(self):
+        for number in range(3):
+            self._add(f"video{number}", "DONE_HIGH_CONFIDENCE")
+            self.conn.execute("INSERT INTO knowledge_index (video_id, text) VALUES (?, 'transcript')", (f"video{number}",))
+        self.conn.commit()
+
+        def store(conn, video_id, *args, **kwargs):
+            conn.execute("DELETE FROM knowledge_index WHERE video_id = 'video1'")
+            conn.commit()
+            return 1
+
+        with patch("app.embeddings.store_chunk_embeddings", side_effect=store) as stored:
+            self._run("embed-chunks")
+        self.assertEqual([call.args[1] for call in stored.call_args_list], ["video0", "video2"])
 
 
 class TestCheckLlm(CommandTestBase):

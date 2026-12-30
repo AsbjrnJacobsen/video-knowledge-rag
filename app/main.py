@@ -981,14 +981,15 @@ def cmd_embed_chunks(args) -> None:
         print(f"All videos already chunk-embedded ({vids} videos, {chunks} chunks).")
         return
 
-    wanted = min(args.limit, len(rows))
+    limit = len(rows) if args.limit < 0 else args.limit
+    wanted = min(limit, len(rows))
     print(f"Chunk-embedding up to {wanted} videos (model: {cfg.embedding_model}, source: {source})...")
     done = 0
     tried = 0
     total_chunks = 0
     skipped_no_content = 0
     for row in rows:
-        if tried >= args.limit:
+        if tried >= limit:
             break
         if source == "notes":
             # Curated notes only — same files gather_context serves in video mode.
@@ -1008,7 +1009,10 @@ def cmd_embed_chunks(args) -> None:
                 continue
             text = "\n\n".join(parts)
         else:
-            text = state.conn.execute("SELECT text FROM knowledge_index WHERE id = ?", (row["id"],)).fetchone()[0] or ""
+            found = state.conn.execute("SELECT text FROM knowledge_index WHERE id = ?", (row["id"],)).fetchone()
+            if found is None:
+                continue  # deleted while this was running
+            text = found[0] or ""
         tried += 1
         chunks = chunk_text(text)
         stored = store_chunk_embeddings(state.conn, row["video_id"], chunks,
@@ -1684,7 +1688,7 @@ def cmd_check_llm(args) -> None:
         print("ERROR: Provider returned empty response.")
         return
 
-    print(f"\nResponse received in {elapsed:.1f}s, {len(result)} chars. The first call includes loading the model.")
+    print(f"\nResponse received in {elapsed:.1f}s, {len(result)} chars. The first call may include loading the model.")
     print("If it is much slower than you expect, check that the model runs on the GPU "
           "('ollama ps', or GPU Layers in LM Studio).")
 

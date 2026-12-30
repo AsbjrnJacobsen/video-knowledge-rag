@@ -85,7 +85,7 @@ Shared settings are in `config.yaml`. Addresses and private paths go in `.env`; 
 **Questions and answers: the score went from 0.81 to 0.87. It was measured on the same 45 questions I tuned the system against. There was no untouched test set, so expect a lower score on new questions.**
 
 - The score is 50% expected key terms, 30% no invented numbers and 20% a grade from a local model. It is not "87% correct", because saying nothing also scores. A blank answer gets the 30%, and on 13 of the 45 questions (traps and off-topic questions, which have no expected key terms) it gets 80% before the grade. Blank answers to all 45 would average 0.44 before the grade.
-- Those runs used a check for invented numbers that only knew percent, degrees, time and length. An invented "27 nymphs" was not caught. On questions the notes cannot answer, the check here counts every number. The 45 questions have not been scored again with it.
+- Those runs used a check for invented numbers that only knew percent, degrees, time and length. An invented "27 nymphs" was not caught. On trap questions, the check here counts every number that is not in the notes or in the question. The 45 questions have not been scored again with it.
 - The exact figures are 0.8105 and 0.872, each the average of two runs. The knowledge base held 5,677 processed videos at the time.
 - Most of the gain came from switching model setup and retrieving 10 videos instead of 5.
 - The last change, searching note chunks instead of whole videos, did not raise the score. The setup before it scored 0.863, and 0.873 when I ran it again unchanged. I kept the change because retrieval recall rose from 0.21 to 0.37. That also means most of the expected videos are still not retrieved.
@@ -104,7 +104,7 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **485 passed**. GitHub Actions runs the tests and the demo on both systems for every change. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **488 passed**. GitHub Actions runs the tests and the demo on both systems for every change. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. The chat has been run with a real model (see above). I have not re-run downloads, transcription or note writing from this copy.
 

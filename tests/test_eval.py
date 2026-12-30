@@ -105,7 +105,8 @@ class TestScoreAnswerHardGate(unittest.TestCase):
     def test_a_trap_catches_any_invented_number_whatever_its_unit(self):
         entry = {"must_not_fabricate": True, "question": "Out of 100 grams of mealworms, how many grams are protein?"}
         context = "Dubia roaches need 28-31°C."
-        for answer in ("Exactly 27 nymphs per litter.", "Around 90 psi.", "About 20 grams.", "Keep them at 12-28°C."):
+        for answer in ("Exactly 27 nymphs per litter.", "Around 90 psi.", "About 20 grams.", "Keep them at 12-28°C.",
+                       "27. That is the usual number."):
             result = score_answer(entry, answer, context, retrieved_video_ids=[])
             self.assertEqual((result.hard_fail, result.composite_score), (True, 0.0), answer)
         for answer in ("The notes give no figure per 100 grams.", "The notes only mention 28 and 31°C.",

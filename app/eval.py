@@ -31,7 +31,7 @@ _NUMERIC_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
-_LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+_LIST_MARKER_RE = re.compile(r"^\s*(\d+)[.)]\s", re.MULTILINE)
 
 
 def extract_numeric_claims(text: str) -> list[str]:
@@ -63,7 +63,11 @@ def check_invented_numbers(answer: str, context_text: str, question: str) -> lis
     knows a few units, so "27 nymphs" and "90 psi" used to pass a trap.
     """
     known = set(_NUMBER_TOKEN_RE.findall(f"{context_text or ''} {question or ''}"))
-    return [n for n in _NUMBER_TOKEN_RE.findall(_LIST_MARKER_RE.sub("", answer or "")) if n not in known]
+    answer = answer or ""
+    markers = [int(n) for n in _LIST_MARKER_RE.findall(answer)]
+    if len(markers) > 1 and markers == list(range(1, len(markers) + 1)):  # "1. ... 2. ...", not "27. That is ..."
+        answer = _LIST_MARKER_RE.sub("", answer)
+    return [n for n in _NUMBER_TOKEN_RE.findall(answer) if n not in known]
 
 
 def check_numeric_coverage(context_text: str, answer: str) -> float:

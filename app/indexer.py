@@ -225,6 +225,13 @@ def reindex_from_output(
     Upserts a minimal videos row if the video isn't in the DB at all (e.g. processed on another machine).
     Returns (indexed_count, skipped_count).
     """
+    # The web page and `export` list the videos that have a finished job. An indexed video can lack one
+    # if it was imported by an older version. A job that exists is left as it is.
+    with transaction(conn):
+        conn.execute(
+            "INSERT OR IGNORE INTO jobs (video_id, status) SELECT ki.video_id, 'DONE_HIGH_CONFIDENCE' "
+            "FROM knowledge_index ki JOIN videos v ON v.video_id = ki.video_id"
+        )
     already_indexed: set[str] = set(
         r[0] for r in conn.execute("SELECT video_id FROM knowledge_index")
     )
@@ -282,7 +289,7 @@ def reindex_from_output(
         already_indexed.add(video_id)
         if not was_indexed:
             continue
-        with transaction(conn):  # the web page and `export` list the videos that have a finished job
+        with transaction(conn):
             conn.execute(
                 "INSERT OR IGNORE INTO jobs (video_id, status) VALUES (?, 'DONE_HIGH_CONFIDENCE')", (video_id,)
             )
