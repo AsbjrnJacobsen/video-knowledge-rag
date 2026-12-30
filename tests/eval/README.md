@@ -19,7 +19,8 @@ written from other people's videos and are not published.
   retrieval recall, never for the answer score.
 - `forbidden_terms`: claims the answer must not make.
 - `must_not_fabricate`: if true, a number in the answer that is not in the
-  retrieved context gives 0 for the question.
+  retrieved context or in the question itself gives 0, whatever its unit. In
+  other questions only numbers with a known unit are checked.
 - `source_note`: where the fact comes from.
 
 ## Score

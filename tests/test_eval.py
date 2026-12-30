@@ -102,6 +102,20 @@ class TestScoreAnswerHardGate(unittest.TestCase):
         self.assertTrue(result.hard_fail)
         self.assertEqual(result.composite_score, 0.0)
 
+    def test_a_trap_catches_any_invented_number_whatever_its_unit(self):
+        entry = {"must_not_fabricate": True, "question": "Out of 100 grams of mealworms, how many grams are protein?"}
+        context = "Dubia roaches need 28-31°C."
+        for answer in ("Exactly 27 nymphs per litter.", "Around 90 psi.", "About 20 grams.", "Keep them at 12-28°C."):
+            result = score_answer(entry, answer, context, retrieved_video_ids=[])
+            self.assertEqual((result.hard_fail, result.composite_score), (True, 0.0), answer)
+        for answer in ("The notes give no figure per 100 grams.", "The notes only mention 28 and 31°C.",
+                       "Not covered:\n1. no percentage\n2. no weight"):
+            self.assertFalse(score_answer(entry, answer, context, retrieved_video_ids=[]).hard_fail, answer)
+
+    def test_both_ends_of_a_range_are_checked(self):
+        self.assertEqual(check_unsupported_numbers("Keep them at 12-30°C.", "Never above 30°C."), ["12-30°C"])
+        self.assertEqual(check_unsupported_numbers("Keep them at 28 to 30°C.", "28-30°C is best."), [])
+
     def test_must_not_fabricate_with_no_numbers_does_not_hard_fail(self):
         entry = {
             "expected_key_terms": [],

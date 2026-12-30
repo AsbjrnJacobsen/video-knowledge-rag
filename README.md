@@ -41,7 +41,7 @@ pip install -r requirements.txt
 python scripts/demo.py
 ```
 
-Linux or macOS (not tested):
+Linux or macOS (the tests and the demo pass on Linux, macOS has not been tried):
 
 ```bash
 python3 -m venv .venv
@@ -85,15 +85,16 @@ Shared settings are in `config.yaml`. Addresses and private paths go in `.env`; 
 **Questions and answers: the score went from 0.81 to 0.87. It was measured on the same 45 questions I tuned the system against. There was no untouched test set, so expect a lower score on new questions.**
 
 - The score is 50% expected key terms, 30% no invented numbers and 20% a grade from a local model. It is not "87% correct", because saying nothing also scores. A blank answer gets the 30%, and on 13 of the 45 questions (traps and off-topic questions, which have no expected key terms) it gets 80% before the grade. Blank answers to all 45 would average 0.44 before the grade.
+- Those runs used a check for invented numbers that only knew percent, degrees, time and length. An invented "27 nymphs" was not caught. On questions the notes cannot answer, the check here counts every number. The 45 questions have not been scored again with it.
 - The exact figures are 0.8105 and 0.872, each the average of two runs. The knowledge base held 5,677 processed videos at the time.
 - Most of the gain came from switching model setup and retrieving 10 videos instead of 5.
 - The last change, searching note chunks instead of whole videos, did not raise the score. The setup before it scored 0.863, and 0.873 when I ran it again unchanged. I kept the change because retrieval recall rose from 0.21 to 0.37. That also means most of the expected videos are still not retrieved.
 
-**Multi-turn chat is not solved.** It went from 0.05 to 0.10 with 5 of 6 test conversations failing, mostly because the model invented an answer when it should have said that the notes do not cover it. I tried stricter instructions twice, and neither helped. The one change that did was to move the notes out of the instructions and into the question.
+**Multi-turn chat is not solved, and a bug made my early measurements misleading.** The chat sent its instructions to Ollama in a `system` field, which `/api/chat` does not have. Ollama ignores unknown fields without an error, so the model never saw the instructions in any of the 16 chat evaluations. I had missed it. A review of this copy found it. It is fixed here, and `tests/test_chat_requests.py` checks the request itself.
 
-A review of this copy found something I had missed. The chat sent its instructions to Ollama in a `system` field, which `/api/chat` does not have. Ollama ignores unknown fields without an error, so the model never saw the instructions, and all 16 chat evaluations ran that way. The web chat still had the notes in that field too: it answered without them, but listed them as sources. Both are fixed here, and `tests/test_chat_requests.py` checks the request itself.
+With the bug, the score went from 0.05 to 0.10 with 5 of 6 test conversations failing, mostly because the model invented an answer when it should have said that the notes do not cover it. I tried stricter instructions twice, and neither helped. The one change that did was to move the notes out of the instructions and into the question. The web chat still had the notes in the ignored field: it answered without them, but listed them as sources.
 
-I then ran the four invented conversations in `tests/eval/` three times with the old and the new code, on the same local model (Llama 3.1 8B). The average score rose from 0.23 to 0.53. With the old code, 7 of 24 answers had invented numbers. With the new code, none did. The five answers that still fail are all correct refusals, in words the check does not know. This is a small test with keyword search only and without the grade from a model. It shows that the fix works, not how good the chat is. The real questions have not been scored again.
+I then ran the four invented conversations in `tests/eval/` three times with the old and the new code, on the same local model (Llama 3.1 8B). The average score rose from 0.23 to 0.53. With the old code, 12 of 24 answers had invented numbers. With the new code, none did. The five answers that still fail are all correct refusals, in words the check does not know. This is a small test with keyword search only and without the grade from a model. It shows that the fix works, not how good the chat is. The real questions have not been scored again.
 
 The question sets behind these numbers were written from other people's videos, so they are not published. `tests/eval/` has invented examples in the same format.
 
@@ -103,7 +104,7 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **477 passed**. GitHub Actions runs the tests and the demo on both systems for every change. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **485 passed**. GitHub Actions runs the tests and the demo on both systems for every change. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. The chat has been run with a real model (see above). I have not re-run downloads, transcription or note writing from this copy.
 
@@ -111,6 +112,7 @@ For this copy I also ran the demo, the web pages and the question commands again
 
 - `app/main.py` is over 2,000 lines. It holds every command and both evaluation loops, and should be split up.
 - The notes are written from the first 12,000 characters of a transcript (`llm_max_transcript_chars`). What comes later in a long video is not in the notes. It can only be found with a full-text search.
+- The [model card](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5) for the embedding model says that questions and documents must each start with their own prefix. The code sends them without. That may be part of the reason for the low recall, but I have not measured it.
 - Embeddings do not record which model made them. If you change the embedding model, the old ones must be made again.
 - The check for invented numbers only compares digits. If the notes mention 50% humidity, an invented "50% protein" passes.
 - `app/search_relevance.py`, a scoring filter with its own tests, is no longer called by the search. A plain reject list replaced it.

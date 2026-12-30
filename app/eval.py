@@ -24,13 +24,14 @@ logger = get_logger(__name__)
 
 # Numeric claims worth checking for grounding: percentages, temperatures, counts-with-units,
 # and day/week/month/hour durations. Deliberately narrow (not every bare integer) to avoid
-# flagging incidental numbers (e.g. "step 3") as unsupported claims.
+# flagging incidental numbers (e.g. "step 3") as unsupported claims. A range is one claim.
 _NUMERIC_CLAIM_RE = re.compile(
-    r"\d+(?:\.\d+)?\s*(?:%|°\s*[CF]\b|degrees?(?:\s+[CF]\b)?|"
+    r"\d+(?:\.\d+)?(?:\s*(?:-|–|to)\s*\d+(?:\.\d+)?)?\s*(?:%|°\s*[CF]\b|degrees?(?:\s+[CF]\b)?|"
     r"days?\b|weeks?\b|months?\b|hours?\b|minutes?\b|mm\b|cm\b|inches?\b)",
     re.IGNORECASE,
 )
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
+_LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
 
 
 def extract_numeric_claims(text: str) -> list[str]:
@@ -50,10 +51,19 @@ def check_unsupported_numbers(answer: str, context_text: str) -> list[str]:
     context_numbers = set(_NUMBER_TOKEN_RE.findall(context_text or ""))
     unsupported = []
     for claim in extract_numeric_claims(answer):
-        number = _NUMBER_TOKEN_RE.search(claim)
-        if number and number.group() not in context_numbers:
+        if not context_numbers.issuperset(_NUMBER_TOKEN_RE.findall(claim)):
             unsupported.append(claim.strip())
     return unsupported
+
+
+def check_invented_numbers(answer: str, context_text: str, question: str) -> list[str]:
+    """
+    The strict version for questions the notes cannot answer: every number counts, whatever
+    its unit, unless it is in the context or the question. check_unsupported_numbers only
+    knows a few units, so "27 nymphs" and "90 psi" used to pass a trap.
+    """
+    known = set(_NUMBER_TOKEN_RE.findall(f"{context_text or ''} {question or ''}"))
+    return [n for n in _NUMBER_TOKEN_RE.findall(_LIST_MARKER_RE.sub("", answer or "")) if n not in known]
 
 
 def check_numeric_coverage(context_text: str, answer: str) -> float:
@@ -72,7 +82,7 @@ def check_numeric_coverage(context_text: str, answer: str) -> float:
     answer_numbers = set(_NUMBER_TOKEN_RE.findall(answer or ""))
     hits = sum(
         1 for claim in context_claims
-        if (m := _NUMBER_TOKEN_RE.search(claim)) and m.group() in answer_numbers
+        if answer_numbers.issuperset(_NUMBER_TOKEN_RE.findall(claim))
     )
     return hits / len(context_claims)
 
@@ -325,7 +335,10 @@ def score_answer(
     """
     result = ScoreResult()
     result.key_term_coverage = check_key_term_coverage(answer, entry.get("expected_key_terms") or [])
-    result.unsupported_numbers = check_unsupported_numbers(answer, context_text)
+    if entry.get("must_not_fabricate"):
+        result.unsupported_numbers = check_invented_numbers(answer, context_text, entry.get("question", ""))
+    else:
+        result.unsupported_numbers = check_unsupported_numbers(answer, context_text)
     result.forbidden_hits = check_forbidden_terms(answer, entry.get("forbidden_terms") or [])
 
     expected_ids = entry.get("expected_video_ids") or []
