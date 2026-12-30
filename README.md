@@ -103,7 +103,7 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **477 passed**. A GitHub Actions workflow is set up to run the tests and the demo on both systems. It has not run on GitHub yet. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Python 3.12 on Windows 11, 3.10 and 3.12 on Linux): **477 passed**. GitHub Actions runs the tests and the demo on both systems for every change. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. The chat has been run with a real model (see above). I have not re-run downloads, transcription or note writing from this copy.
 
