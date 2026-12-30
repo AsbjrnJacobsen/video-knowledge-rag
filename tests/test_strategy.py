@@ -21,6 +21,10 @@ class TestClassifier(unittest.TestCase):
         vt = classify_video_type("Python Tutorial for Beginners", "Learn programming basics")
         self.assertEqual(vt, VideoType.CODING_TUTORIAL)
 
+    def test_a_how_to_video_is_not_about_code(self):
+        for title in ("How to build a cricket enclosure", "Dubia colony tutorial", "How eggs develop"):
+            self.assertNotEqual(classify_video_type(title, ""), VideoType.CODING_TUTORIAL, title)
+
     def test_repair(self):
         vt = classify_video_type("How to Fix a Broken iPhone Screen", "repair guide")
         self.assertEqual(vt, VideoType.REPAIR_TUTORIAL)

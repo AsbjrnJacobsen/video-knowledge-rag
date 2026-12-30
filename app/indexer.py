@@ -282,6 +282,10 @@ def reindex_from_output(
         already_indexed.add(video_id)
         if not was_indexed:
             continue
+        with transaction(conn):  # the web page and `export` list the videos that have a finished job
+            conn.execute(
+                "INSERT OR IGNORE INTO jobs (video_id, status) VALUES (?, 'DONE_HIGH_CONFIDENCE')", (video_id,)
+            )
         indexed += 1
 
         if indexed % 100 == 0:

@@ -263,6 +263,15 @@ def cmd_process(args) -> None:
 
     _recover_stale_jobs(state, now=getattr(args, "requeue_interrupted", False))
 
+    if video_id:
+        from app.ai_relevance import MANUAL_NOT_USEFUL_SQL_EXCLUSION
+        row = state.conn.execute(
+            f"SELECT {MANUAL_NOT_USEFUL_SQL_EXCLUSION} FROM videos v WHERE v.video_id = ?", (video_id,)
+        ).fetchone()
+        if row and not row[0]:
+            print(f"You marked {video_id} as not useful, so it is not processed. To change that: mark-useful {video_id}")
+            return
+
     # Warn if the queue is non-empty but every job is blocked as not-useful —
     # otherwise `process` looks like a silent no-op ("No more QUEUED jobs").
     if not video_id:
@@ -956,15 +965,15 @@ def cmd_embed_chunks(args) -> None:
         return
 
     source = getattr(args, "source", "index")
+    # No LIMIT here: a video without usable notes is skipped below and stays in this list, so
+    # with one, enough of them would fill every run. The text is read one video at a time.
     rows = state.conn.execute(
         """
-        SELECT ki.video_id, ki.text, v.title, v.output_folder
+        SELECT ki.id, ki.video_id, v.title, v.output_folder
         FROM knowledge_index ki
         JOIN videos v ON ki.video_id = v.video_id
         WHERE ki.video_id NOT IN (SELECT DISTINCT video_id FROM chunk_embeddings)
-        LIMIT ?
-        """,
-        (args.limit,),
+        """
     ).fetchall()
 
     if not rows:
@@ -972,11 +981,15 @@ def cmd_embed_chunks(args) -> None:
         print(f"All videos already chunk-embedded ({vids} videos, {chunks} chunks).")
         return
 
-    print(f"Chunk-embedding {len(rows)} videos (model: {cfg.embedding_model}, source: {source})...")
+    wanted = min(args.limit, len(rows))
+    print(f"Chunk-embedding up to {wanted} videos (model: {cfg.embedding_model}, source: {source})...")
     done = 0
+    tried = 0
     total_chunks = 0
     skipped_no_content = 0
     for row in rows:
+        if tried >= args.limit:
+            break
         if source == "notes":
             # Curated notes only — same files gather_context serves in video mode.
             parts = []
@@ -995,7 +1008,8 @@ def cmd_embed_chunks(args) -> None:
                 continue
             text = "\n\n".join(parts)
         else:
-            text = row["text"] or ""
+            text = state.conn.execute("SELECT text FROM knowledge_index WHERE id = ?", (row["id"],)).fetchone()[0] or ""
+        tried += 1
         chunks = chunk_text(text)
         stored = store_chunk_embeddings(state.conn, row["video_id"], chunks,
                                         cfg.embedding_model, cfg.embedding_base_url,
@@ -1003,12 +1017,12 @@ def cmd_embed_chunks(args) -> None:
         if stored:
             done += 1
             total_chunks += stored
-            print(f"  [{done}/{len(rows)}] {row['title'] or row['video_id']} ({stored} chunks)")
+            print(f"  [{done}/{wanted}] {row['title'] or row['video_id']} ({stored} chunks)")
         else:
             print(f"  FAILED (no chunks embedded): {row['title'] or row['video_id']}")
 
     vids, chunks = count_chunk_embedded(state.conn)
-    print(f"\nDone: {done}/{len(rows)} videos, {total_chunks} chunks this run"
+    print(f"\nDone: {done}/{tried} videos, {total_chunks} chunks this run"
           f"{f', {skipped_no_content} skipped (no real content)' if skipped_no_content else ''}. "
           f"Total: {vids} videos / {chunks} chunks.")
 
@@ -1183,8 +1197,9 @@ def cmd_classify_pending(args) -> None:
 
     if summary.not_useful:
         print(
-            f"\n{summary.not_useful} video(s) marked not-useful will be skipped by "
-            f"'queue'. Review with: list-queue --relevance not_useful"
+            f"\n{summary.not_useful} video(s) classified as not useful. This is only information: "
+            f"'queue' still takes them. Review with: list-queue --relevance not_useful, "
+            f"and use mark-not-useful to keep one out."
         )
 
 
@@ -1630,7 +1645,7 @@ def cmd_reset_db(args) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_check_llm(args) -> None:
-    """Test LLM provider speed and GPU acceleration status."""
+    """Test that the LLM provider answers, and how long it takes."""
     import time
     from app.llm import get_provider, is_llm_available
     state = get_state()
@@ -1650,7 +1665,7 @@ def cmd_check_llm(args) -> None:
             print("  Start LM Studio and enable the local server.")
         return
 
-    print("Provider is reachable. Running speed benchmark...")
+    print("Provider is reachable. Timing a short answer...")
     test_prompt = (
         "Count slowly from 1 to 30, one number per line. "
         "Output only the numbers, nothing else."
@@ -1669,21 +1684,9 @@ def cmd_check_llm(args) -> None:
         print("ERROR: Provider returned empty response.")
         return
 
-    words = len(result.split())
-    tps = words / elapsed if elapsed > 0 else 0
-
-    print(f"\nResponse received in {elapsed:.1f}s  (~{tps:.0f} tokens/sec estimated)")
-    print(f"Response length: {len(result)} chars")
-
-    if tps >= 20:
-        print("\nGPU acceleration is likely ACTIVE (>= 20 tok/s)")
-    elif tps >= 8:
-        print("\nModerate speed — GPU may be partially offloaded or you have a fast CPU.")
-        print("In LM Studio: check GPU layers in Model Settings.")
-    else:
-        print("\nSlow speed — GPU offload may not be active.")
-        print("In LM Studio: set GPU Layers to a high value (e.g. 40) in Model Settings,")
-        print("then reload the model.")
+    print(f"\nResponse received in {elapsed:.1f}s, {len(result)} chars. The first call includes loading the model.")
+    print("If it is much slower than you expect, check that the model runs on the GPU "
+          "('ollama ps', or GPU Layers in LM Studio).")
 
     print(f"\nFirst 200 chars of response:\n{result[:200]}")
 
@@ -2070,7 +2073,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # check-llm
-    sub.add_parser("check-llm", help="Test LLM provider speed and GPU acceleration status")
+    sub.add_parser("check-llm", help="Test that the LLM provider answers, and time it")
 
     # grade-pending
     p_grade = sub.add_parser("grade-pending", help="Grade ungraded videos 1-5 via LLM (sets processing priority)")

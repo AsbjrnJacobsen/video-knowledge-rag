@@ -56,6 +56,69 @@ class CommandTestBase(unittest.TestCase):
         return row and row[0]
 
 
+class TestImportedVideos(CommandTestBase):
+    def test_folders_from_another_machine_show_up_everywhere(self):
+        """reindex-all is made for this. The search found them, but the front page and export said there were none."""
+        folder = self.tmp / "output" / "Opdigtet"
+        (folder / "transcripts").mkdir(parents=True)
+        (folder / "metadata.json").write_text('{"video_id": "copied00001", "title": "Copied"}', encoding="utf-8")
+        (folder / "transcripts" / "transcript_clean.md").write_text("Crickets need dry egg cartons. " * 20, encoding="utf-8")
+
+        self.assertIn("1 newly indexed", self._run("reindex-all"))
+        self.assertNotIn("No processed videos", self._run("export"))
+        self.assertEqual(self.conn.execute("SELECT video_id, status FROM jobs").fetchall()[0][:],
+                         ("copied00001", "DONE_HIGH_CONFIDENCE"))
+
+    def test_a_job_that_already_exists_keeps_its_status(self):
+        folder = self.tmp / "output" / "Opdigtet"
+        (folder / "transcripts").mkdir(parents=True)
+        (folder / "metadata.json").write_text('{"video_id": "copied00001", "title": "Copied"}', encoding="utf-8")
+        (folder / "transcripts" / "transcript_clean.md").write_text("Crickets need dry egg cartons. " * 20, encoding="utf-8")
+        self._add("copied00001", "QUEUED")
+        self.conn.commit()
+        self._run("reindex-all")
+        self.assertEqual(self.conn.execute("SELECT status FROM jobs").fetchone()[0], "QUEUED")
+
+
+class TestVideoMarkedNotUseful(CommandTestBase):
+    def test_process_by_id_says_so_and_leaves_it(self):
+        self._add("unwanted001", "QUEUED")
+        self.conn.commit()
+        self._run("mark-not-useful", "unwanted001")
+        with patch("app.processor._process_one_job") as work:
+            out = self._run("process", "--video-id", "unwanted001")
+        work.assert_not_called()
+        self.assertIn("mark-useful unwanted001", out)
+        self.assertEqual(self.conn.execute("SELECT status FROM jobs").fetchone()[0], "QUEUED")
+
+
+class TestEmbedChunks(CommandTestBase):
+    def test_videos_without_notes_do_not_use_up_the_limit(self):
+        """The first ones had no notes, were skipped, and were picked again on every run."""
+        for number in range(4):
+            video_id, folder = f"video{number}", self.tmp / "output" / f"video{number}"
+            self._add(video_id, "DONE_HIGH_CONFIDENCE")
+            self.conn.execute("UPDATE videos SET output_folder = ? WHERE video_id = ?", (str(folder), video_id))
+            self.conn.execute("INSERT INTO knowledge_index (video_id, text) VALUES (?, 'transcript')", (video_id,))
+            if number >= 2:
+                (folder / "notes").mkdir(parents=True)
+                (folder / "notes" / "summary.md").write_text("Locusts like it warm and dry. " * 10, encoding="utf-8")
+        self.conn.commit()
+        with patch("app.embeddings.store_chunk_embeddings", return_value=1) as store:
+            out = self._run("embed-chunks", "--source", "notes", "--limit", "1")
+        self.assertEqual([call.args[1] for call in store.call_args_list], ["video2"], out)
+
+
+class TestCheckLlm(CommandTestBase):
+    def test_it_reports_the_time_and_does_not_guess_about_the_gpu(self):
+        provider = MagicMock()
+        provider.generate.return_value = "1\n2\n3"
+        with patch("app.llm.is_llm_available", return_value=True), patch("app.llm.get_provider", return_value=provider):
+            out = self._run("check-llm")
+        self.assertIn("Response received in", out)
+        self.assertNotRegex(out, r"(?i)gpu acceleration is|tok/s|tokens/sec")
+
+
 class TestIsolation(CommandTestBase):
     def test_a_real_database_in_the_environment_is_never_touched(self):
         """These tests run reset-db. With VKE_DATABASE_PATH set, it emptied that database instead."""

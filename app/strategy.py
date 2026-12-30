@@ -35,7 +35,7 @@ class VideoType(str, Enum):
 _CLASSIFICATION_RULES: list[tuple[re.Pattern, VideoType]] = [
     (re.compile(r"\b(coding|programming|python|javascript|typescript|c\+\+|c#|java|rust|golang|"
                 r"react|angular|vue|django|flask|fastapi|node|npm|git|github|"
-                r"algorithm|data.?structure|leetcode|tutorial|build|develop)\b", re.I),
+                r"algorithm|data.?structure|leetcode)\b", re.I),
      VideoType.CODING_TUTORIAL),
     (re.compile(r"\b(repair|fix|restore|replace|broken|disassemble|teardown|solder|"
                 r"diagnose|troubleshoot|how.?to.?fix)\b", re.I),

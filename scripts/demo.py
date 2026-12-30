@@ -28,7 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from app.config import load_config
-from app.db import init_db, transaction
+from app.db import init_db
 from app.eval import score_answer
 from app.indexer import reindex_from_output, search_knowledge
 from app.retrieval import gather_context
@@ -78,13 +78,6 @@ def build(run_dir: Path, reset: bool = False):
         conn, fts5, cfg.output_path, cfg.output_path / global_index_filename(),
         retrieval_granularity=cfg.retrieval_granularity,
     )
-    # Real runs get a job row from `search`/`queue`. Add them here so that `status`,
-    # `export` and the web UI's front page also have something to show.
-    with transaction(conn):
-        conn.execute(
-            "INSERT OR IGNORE INTO jobs (video_id, status) "
-            "SELECT video_id, 'DONE_HIGH_CONFIDENCE' FROM knowledge_index"
-        )
     return cfg, conn, fts5
 
 
