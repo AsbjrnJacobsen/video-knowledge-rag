@@ -134,4 +134,4 @@ This is a cleaned copy of a private project, without its history, work logs and 
 
 ## License
 
-No license has been chosen yet.
+MIT, see [LICENSE](LICENSE).
