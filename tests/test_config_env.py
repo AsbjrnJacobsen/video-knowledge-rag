@@ -71,6 +71,17 @@ class TestLoadConfig(unittest.TestCase):
                             "VKE_YT_DLP_COOKIES": "/private/cookies.txt", "PATH": "/bin"})
         self.assertEqual(hosts, {"GPUBOX": "http://192.0.2.10:11434"})
 
+    def test_a_config_that_ignores_the_environment_has_no_host_aliases(self):
+        """The demo config promised this, but the web chat still offered the hosts from .env."""
+        from app import main, server
+        with patch.dict("os.environ", {"VKE_HOST_GPUBOX": "http://192.0.2.10:11434"}):
+            for ignore, expected in ((False, "http://192.0.2.10:11434"), (True, Config().ollama_base_url)):
+                cfg = Config(ignore_environment=ignore)
+                with self.subTest(ignore=ignore), patch("builtins.print"):
+                    self.assertEqual("GPUBOX" in cfg.hosts(), not ignore)
+                    self.assertEqual(server._resolve_host(cfg, "gpubox"), expected)
+                    self.assertEqual(main._resolve_host(cfg, "gpubox"), expected)
+
 
 class TestHardRejectDuringSearch(unittest.TestCase):
     """The reject list used to be read from a config field that did not exist."""

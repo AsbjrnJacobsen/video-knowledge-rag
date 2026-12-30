@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse, parse_qs, quote
 
-from app.config import Config, load_hosts
+from app.config import Config
 from app.logging_setup import get_logger
 
 logger = get_logger(__name__)
@@ -48,10 +48,8 @@ def _log_chat_turn(cfg: Config, question: str, reply: str, sources: list[str], h
         logger.warning("Failed to log chat turn: %s", e)
 
 
-def _resolve_host(host_arg: Optional[str], default_url: str) -> str:
-    if not host_arg:
-        return default_url
-    return load_hosts().get(host_arg.upper(), default_url)
+def _resolve_host(cfg: Config, host_arg: str) -> str:
+    return cfg.hosts().get(host_arg.upper(), cfg.ollama_base_url)
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +420,7 @@ class VKEHandler(BaseHTTPRequestHandler):
         self._send_html(_page(title, "".join(parts)))
 
     def _serve_chat_page(self) -> None:
-        hosts = load_hosts()
+        hosts = self._config.hosts()
         options = "".join(
             f'<option value="{html_mod.escape(alias.lower())}">{html_mod.escape(alias.lower())}</option>'
             for alias in sorted(hosts)
@@ -716,6 +714,11 @@ class VKEHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True})
 
     def _handle_chat_api(self) -> None:
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != f"http://{self.headers.get('Host', '')}":
+            # Another page in the browser cannot read the answer, but it could keep the model busy.
+            self._send_json(403, {"error": "Requests from other web pages are not accepted"})
+            return
         payload = self._read_json_object(max_bytes=200_000)
         if payload is None:
             return
@@ -742,7 +745,7 @@ class VKEHandler(BaseHTTPRequestHandler):
 
         from app.llm import get_provider, OllamaProvider
         if host_arg:
-            base_url = _resolve_host(host_arg, getattr(cfg, "ollama_base_url", "http://localhost:11434"))
+            base_url = _resolve_host(cfg, str(host_arg))
             provider = OllamaProvider(base_url=base_url, model=getattr(cfg, "ollama_model", "llama3.1:8b"))
         else:
             provider = get_provider(cfg)

@@ -10,9 +10,9 @@ I wanted to learn a niche topic (keeping feeder insects for reptiles) where most
 
 1. Search YouTube for keywords, drop off-topic hits and let a local model grade the rest.
 2. Put videos in a job queue in SQLite. Several workers can claim jobs without taking the same one. A job whose worker died goes back in the queue after six hours, or at once with `process --requeue-interrupted`, and resumes from the files already on disk.
-3. Use the captions, or transcribe the audio with Whisper when they are missing or auto-generated.
+3. Use the captions, or transcribe the audio with Whisper when they are auto-generated, missing or cannot be downloaded.
 4. Let a local model (Ollama or LM Studio) write a summary, key points and a checklist. Temperature conversions are calculated in code first, because small models got the arithmetic wrong.
-5. Index the notes twice: full text (SQLite FTS5) and embeddings (sqlite-vec). A search runs both and merges the two rankings with weighted reciprocal rank fusion.
+5. Index the notes twice: full text (SQLite FTS5) and embeddings (sqlite-vec). A question or a chat searches both and merges the two rankings with weighted reciprocal rank fusion. `search-notes` and the search box on the web page only use the full text.
 6. Answer questions from the retrieved notes, on the command line or in a small web page. `ask-notes` is told to use only the notes, and stops without asking the model when nothing is found. The chats still ask the model then. Their prompt says to answer that the notes do not cover it, but also allows a number from general knowledge if the model is sure of it.
 7. Score the answers against a fixed question set, so a change can be kept or reverted on evidence.
 
@@ -50,7 +50,7 @@ pip install -r requirements.txt
 python scripts/demo.py
 ```
 
-The demo indexes nine invented "videos" from `examples/demo_corpus/`, searches them, checks retrieval on the example questions and shows how an invented number is caught (and one that slips through). Only the full-text half of the search runs, because the other half needs an embedding model. To run it again, add `--reset`; that deletes `demo_run/` first. After the demo you can browse the same data:
+The demo loads nine invented "videos" from `examples/demo_corpus/`, indexes eight of them (the ninth is a silent clip, which should be skipped), searches them, checks retrieval on the example questions and shows how an invented number is caught (and one that slips through). Only the full-text half of the search runs, because the other half needs an embedding model. To run it again, add `--reset`; that deletes `demo_run/` first. After the demo you can browse the same data:
 
 ```bash
 python -m app.main --config demo_run/config.yaml search-notes "locust egg pods"
@@ -99,17 +99,18 @@ The question sets behind these numbers were written from other people's videos, 
 python -m pytest tests -q
 ```
 
-Result on 2026-12-29 (Windows 11, Python 3.12): **462 passed**. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
+Result on 2026-12-30 (Windows 11, Python 3.12): **467 passed**. The tests cover the queue, filters, indexing, retrieval, prompt handling, scoring, commands and the HTTP endpoints. None of them call a real model, YouTube or ffmpeg. `python scripts/smoke_test.py` is a quick check that the parts start. It runs no model either, but it does ask whether Ollama and LM Studio answer on localhost.
 
 For this copy I also ran the demo, the web pages and the question commands against a fake model server. I have not re-run downloads, transcription or real model answers from this copy.
 
 ## Known limitations
 
 - `app/main.py` is over 2,000 lines. It holds every command and both evaluation loops, and should be split up.
+- The notes are written from the first 12,000 characters of a transcript (`llm_max_transcript_chars`). What comes later in a long video is not in the notes. It can only be found with a full-text search.
 - The check for invented numbers only compares digits. If the notes mention 50% humidity, an invented "50% protein" passes.
 - `app/search_relevance.py`, a scoring filter with its own tests, is no longer called by the search. A plain reject list replaced it.
 - The web chat builds its prompt differently from the command-line chat, so the chat evaluation does not cover it.
-- The web page has no login. It listens on localhost unless you change it.
+- The web page has no login. It listens on localhost unless you change it. The chat refuses requests from other web pages.
 - The optional job API has no login either, so it only runs on localhost and refuses requests from other web pages. Any program on the machine can still use it. A worker on another machine needs an SSH tunnel, and the client for it is not included.
 - A worker that hangs for more than six hours and then wakes up can still write to a job another worker has taken over.
 - If a transcription passes the time limit (10 minutes), the job goes on without it, but Whisper is not stopped. It keeps running, the program cannot exit until it is done, and a late transcript still ends up in the video's folder.
@@ -125,7 +126,7 @@ For this copy I also ran the demo, the web pages and the question commands again
 
 AI coding agents wrote most of the code. I set the requirements, chose between solutions, tested and approved.
 
-This is a cleaned copy of a private project, without its history, work logs and data. Preparing it, including a review by a second AI model, turned up bugs that are now fixed and covered by tests. The worst: any command could put a running job back in the queue, `reset-db` left articles and embeddings behind, temperatures with decimals or a minus were converted wrongly, and the reject list was never applied. The scores above were measured before these fixes.
+This is a cleaned copy of a private project, without its history, work logs and data. Preparing it, including reviews by a second AI model, turned up bugs that are now fixed and covered by tests. The worst: any command could put a running job back in the queue, `reset-db` left articles and embeddings behind, temperatures with decimals or a minus were converted wrongly, and the reject list was never applied. The scores above were measured before these fixes.
 
 ## License
 

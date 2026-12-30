@@ -15,7 +15,7 @@ from typing import Optional
 if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf-8-sig"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 
-from app.config import load_config, load_hosts
+from app.config import load_config
 from app.db import (
     IN_PROGRESS_STATUSES, init_db, reset_stale_jobs, get_status_counts, get_video_count,
     get_artifact_count,
@@ -30,10 +30,11 @@ logger = get_logger(__name__)
 # Host alias resolution (VKE_HOST_<NAME> in .env or the environment)
 # ---------------------------------------------------------------------------
 
-def _resolve_host(host_arg: Optional[str], default_url: str) -> str:
+def _resolve_host(cfg, host_arg: Optional[str]) -> str:
+    default_url = cfg.ollama_base_url
     if not host_arg:
         return default_url
-    hosts = load_hosts()
+    hosts = cfg.hosts()
     url = hosts.get(host_arg.upper())
     if url:
         return url
@@ -415,7 +416,7 @@ def cmd_chat(args) -> None:
 
     host_arg = getattr(args, "host", None)
     if host_arg:
-        base_url = _resolve_host(host_arg, getattr(cfg, "ollama_base_url", "http://localhost:11434"))
+        base_url = _resolve_host(cfg, host_arg)
         provider = _OllamaProvider(base_url=base_url, model=getattr(cfg, "ollama_model", "llama3.1:8b"))
     else:
         provider = get_provider(cfg)
@@ -869,7 +870,7 @@ def cmd_benchmark(args) -> None:
 
     state = get_state()
     cfg = state.config
-    base_url = _resolve_host(getattr(args, "host", None), getattr(cfg, "ollama_base_url", "http://localhost:11434"))
+    base_url = _resolve_host(cfg, getattr(args, "host", None))
 
     if args.prompt_file:
         from pathlib import Path as _Path

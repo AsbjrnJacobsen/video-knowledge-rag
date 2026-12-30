@@ -309,7 +309,7 @@ def generate_clean_transcript(
     if substitutions:
         cleaned = _apply_substitutions(cleaned, substitutions)
 
-    with open(out_path, "w", encoding="utf-8") as f:
+    with _complete_file(out_path) as f:
         f.write("# Clean Transcript\n\n")
         f.write(f"*Source: {source_label}*\n\n")
         f.write("---\n\n")

@@ -212,6 +212,11 @@ class TestQueueAPI(unittest.TestCase):
             with self.subTest(allowed=headers):
                 self.assertEqual(_request(self._url("/api/queue-status"), headers=headers)[0], 200)
 
+    def test_another_web_page_cannot_start_a_chat(self):
+        for origin, expected in (("https://other.example", 403), ("null", 403), (f"http://127.0.0.1:{self.PORT}", 400)):
+            status, _ = _request(self._url("/api/chat"), method="POST", body={}, headers={"Origin": origin})
+            self.assertEqual((origin, status), (origin, expected))  # 400: let in, but the body has no messages
+
     def test_json_that_is_not_an_object_gives_400(self):
         for path in ("/api/complete-job", "/api/chat"):
             for body in ([], "text", 5):

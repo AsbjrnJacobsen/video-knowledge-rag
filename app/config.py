@@ -200,6 +200,10 @@ class Config:
             return p
         return self._base_dir / p
 
+    def hosts(self) -> dict[str, str]:
+        """The host aliases, unless this config ignores the environment they come from."""
+        return load_hosts({} if self.ignore_environment else None)
+
     @property
     def output_path(self) -> Path:
         return self.resolve_path(self.output_dir)

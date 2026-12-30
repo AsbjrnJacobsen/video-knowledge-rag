@@ -10,7 +10,8 @@ from unittest.mock import patch
 from app import captions, processor
 from app.config import Config
 from app.db import init_db
-from app.transcription import _write_whisper_output, _write_whisper_output_cpp
+from app.strategy import ProcessingStrategy
+from app.transcription import _write_whisper_output, _write_whisper_output_cpp, generate_clean_transcript
 from app.utils import vtt_to_markdown
 
 
@@ -65,6 +66,29 @@ class TestResumeCaptions(unittest.TestCase):
         self.assertEqual(types, {"captions_manual", "transcript_manual"})
 
 
+class TestAudioWhenCaptionsFail(unittest.TestCase):
+    def _audio_is_used(self, caption_text):
+        """Whether audio is downloaded for a video that lists manual captions."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = processor._Ctx(conn=None, config=Config(), fts5_available=True, vec_available=False, job_id=1,
+                                 video_id="v", started_at="", output_dir=Path(tmp), source_type="youtube",
+                                 strategy_decision=SimpleNamespace(strategy=ProcessingStrategy.CAPTIONS_FIRST))
+            if caption_text:
+                path = Path(tmp) / "transcript_youtube_manual.md"
+                path.write_text(caption_text, encoding="utf-8")
+                ctx.transcript_paths["manual"] = path
+            with patch.object(processor, "check_whisper_backend", return_value=True), \
+                 patch.object(processor, "update_job_status"), \
+                 patch.object(processor, "download_audio", return_value=None) as download:
+                processor._step_transcribe_audio(ctx)
+        return download.called
+
+    def test_audio_is_only_used_when_no_caption_could_be_read(self):
+        self.assertTrue(self._audio_is_used(None))     # listed, but the download failed
+        self.assertTrue(self._audio_is_used("# T\n"))  # downloaded, but empty
+        self.assertFalse(self._audio_is_used("words that were spoken " * 10))
+
+
 class TestNotesProvider(unittest.TestCase):
     def test_notes_do_not_depend_on_the_question_server(self):
         cfg = Config(llm_provider="ollama", notegen_provider="lmstudio")
@@ -105,6 +129,21 @@ class TestInterruptedTranscription(unittest.TestCase):
                 self.assertEqual([p for p in out.rglob("*") if p.is_file()], [done])
                 write(out, self._segments(fail=True))  # a failed second run keeps the good one
                 self.assertEqual(done.read_text(encoding="utf-8"), complete)
+
+
+class TestInterruptedCleaning(unittest.TestCase):
+    def test_half_a_clean_transcript_is_not_left_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "transcripts" / "transcript_youtube_manual.md"
+            source.parent.mkdir()
+            source.write_text("words that were spoken\n" * 20, encoding="utf-8")
+            # Not text, so the last write fails after the heading has been written.
+            with patch("app.transcription._clean_transcript_text", return_value=b"x"), self.assertRaises(TypeError):
+                generate_clean_transcript(Path(tmp), {})
+            self.assertEqual([p.name for p in source.parent.iterdir()], [source.name])
+
+            done = generate_clean_transcript(Path(tmp), {})
+            self.assertIn("words that were spoken", done.read_text(encoding="utf-8"))
 
 
 class TestWhisperCppTimestamps(unittest.TestCase):

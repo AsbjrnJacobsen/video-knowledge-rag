@@ -49,6 +49,13 @@ class TestFailedReplacement(unittest.TestCase):
         self.assertEqual(self._store_chunks([GOOD, None]), 0)  # server lost half way
         self.assertEqual(self._rows(), self.before)
 
+    def test_an_incomplete_first_set_is_not_stored(self):
+        # Half a set would count as done, and embed-chunks would never look at the video again.
+        with patch.object(embeddings, "_embed_batch", return_value=[GOOD, None]):
+            stored = embeddings.store_chunk_embeddings(self.conn, "new", CHUNKS, "model", "http://localhost")
+        self.assertEqual(stored, 0)
+        self.assertEqual(self._rows(), self.before)
+
     def test_a_failed_insert_is_rolled_back(self):
         with patch.object(embeddings, "_pack", return_value=b"not a vector"):
             for store in (lambda: self._store_note(GOOD), lambda: self._store_chunks([GOOD, GOOD])):

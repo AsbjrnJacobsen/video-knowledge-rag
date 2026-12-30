@@ -460,20 +460,19 @@ def _step_transcribe_audio(ctx: _Ctx) -> bool:
         return True
 
     whisper_ok = check_whisper_backend(ctx.config)
-    needs_audio = (
-        ctx.strategy_decision.strategy in (
-            ProcessingStrategy.AUDIO_FIRST,
-            ProcessingStrategy.AUTO_CAPTIONS_PLUS_WHISPER,
-        )
-        and ctx.config.download_audio_fallback
-        and whisper_ok
+    # The strategy only knows which captions YouTube lists. If none could be downloaded
+    # and read, the audio is needed all the same.
+    has_transcript = ctx.clean_transcript_path is not None or any(
+        path.exists() and path.stat().st_size > 100 for path in ctx.transcript_paths.values()
     )
+    wants_audio = not has_transcript or ctx.strategy_decision.strategy in (
+        ProcessingStrategy.AUDIO_FIRST,
+        ProcessingStrategy.AUTO_CAPTIONS_PLUS_WHISPER,
+    )
+    needs_audio = wants_audio and ctx.config.download_audio_fallback and whisper_ok
 
     if not needs_audio:
-        if ctx.strategy_decision.strategy in (
-            ProcessingStrategy.AUDIO_FIRST,
-            ProcessingStrategy.AUTO_CAPTIONS_PLUS_WHISPER,
-        ) and not whisper_ok:
+        if wants_audio and not whisper_ok:
             backend = getattr(ctx.config, "whisper_backend", "faster_whisper")
             ctx.warnings.append(
                 f"Whisper backend '{backend}' not available — transcription skipped"

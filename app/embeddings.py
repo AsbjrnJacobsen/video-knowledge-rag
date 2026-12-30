@@ -203,10 +203,10 @@ def store_chunk_embeddings(conn: sqlite3.Connection, video_id: str,
                            model: str, base_url: str,
                            source_file: str = "knowledge_index") -> int:
     """
-    Replace all chunk embeddings for a video. Returns how many chunks were
-    successfully embedded and stored (0 means nothing was changed: a video without
-    embeddings will be picked up again by embed-chunks). Existing embeddings are only
-    replaced by a complete new set.
+    Replace all chunk embeddings for a video. Returns how many chunks were stored:
+    all of them, or 0 if any could not be embedded. Then nothing was changed, and a
+    video without embeddings is picked up again by embed-chunks. Half a set would
+    count as done, and the missing chunks would never be found by a search.
     """
     if not chunks:
         return 0
@@ -214,16 +214,14 @@ def store_chunk_embeddings(conn: sqlite3.Connection, video_id: str,
     for i in range(0, len(chunks), 32):
         vecs.extend(_embed_batch([c[2] for c in chunks[i:i + 32]], model, base_url))
     usable = [_storable(v) for v in vecs]
-    if not any(usable):
+    if not all(usable):
+        if any(usable):
+            logger.warning("Only %d of %d chunks were embedded for %s — nothing was changed",
+                           sum(usable), len(chunks), video_id)
         return 0
 
     old = [r[0] for r in conn.execute(
         "SELECT rowid FROM chunk_embeddings WHERE video_id = ?", (video_id,))]
-    if old and not all(usable):
-        logger.warning("Only %d of %d chunks were embedded for %s — keeping the old embeddings",
-                       sum(usable), len(chunks), video_id)
-        return 0
-
     stored = 0
     with transaction(conn):  # all or nothing, as in store_embedding
         for rowid in old:
@@ -231,8 +229,6 @@ def store_chunk_embeddings(conn: sqlite3.Connection, video_id: str,
         conn.execute("DELETE FROM chunk_embeddings WHERE video_id = ?", (video_id,))
 
         for idx, ((start, end, piece), vec) in enumerate(zip(chunks, vecs)):
-            if not usable[idx]:
-                continue
             cur = conn.execute(
                 "INSERT INTO chunk_embeddings (video_id, chunk_index, chunk_text, source_file, char_start, char_end) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
